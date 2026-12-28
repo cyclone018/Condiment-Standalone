@@ -4,8 +4,11 @@
 // plus h3mod_payload.txt inside it naming the payload version. On start the loader unpacks it into
 // /sdcard/Android/data/<pkg>/files when that version differs from files/mods/.payload. It never
 // replaces an existing mods/config.ini or anything under SaveData.
+// files/mods/.payload_files lists what the last payload wrote: plugins and native mods it had that the new one
+// doesn't (a mod removed in the patcher's mod installer) are deleted. Configs and anything else stay.
 // Included by loader.cpp (uses LOG, mkdirs).
 #include <zlib.h>
+#include <algorithm>
 
 namespace payload {
 
@@ -102,6 +105,7 @@ static void install(const std::string& files) {
     LOG("payload: unpacking %s (%zu files, had '%s')", version.c_str(), inner.size(), have.c_str());
     int n = 0, failed = 0;
     std::vector<uint8_t> d;
+    std::vector<std::string> now;   // what this payload installs
     for (auto& e : inner) {
         if (e.name.empty() || e.name.back() == '/' || e.name == "h3mod_payload.txt") continue;
         if (e.name.find("..") != std::string::npos || e.name[0] == '/') continue;
@@ -112,10 +116,27 @@ static void install(const std::string& files) {
         mkdirs(dst.substr(0, dst.rfind('/')));
         if (read_entry(fd, base, e, d) && write_file(dst, d)) n++; else { failed++; LOG("payload: failed %s", e.name.c_str()); }
     }
+    for (auto& e : inner) if (!e.name.empty() && e.name.back() != '/') now.push_back(e.name);
     close(fd);
+    // mods the previous payload installed and this one doesn't
+    std::string listing = files + "/mods/.payload_files";
+    int removed = 0;
+    if (FILE* f = fopen(listing.c_str(), "r")) {
+        char line[1024];
+        while (fgets(line, sizeof line, f)) {
+            std::string p = line;
+            while (!p.empty() && (p.back() == '\n' || p.back() == '\r')) p.pop_back();
+            bool removable = p.find("..") == std::string::npos && p != "mods/config.ini" &&
+                (p.compare(0, 16, "BepInEx/plugins/") == 0 || (p.compare(0, 5, "mods/") == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".so") == 0));
+            if (!removable || std::find(now.begin(), now.end(), p) != now.end()) continue;
+            if (unlink((files + "/" + p).c_str()) == 0) { removed++; LOG("payload: removed %s", p.c_str()); }
+        }
+        fclose(f);
+    }
+    if (FILE* f = fopen(listing.c_str(), "w")) { for (auto& p : now) { fputs(p.c_str(), f); fputc('\n', f); } fclose(f); }
     unlink((files + "/BepInEx/interop/assembly-hash.txt").c_str());   // BepInEx recomputes it (as push_dotnet.sh does)
     if (failed == 0) { if (FILE* f = fopen(marker.c_str(), "w")) { fputs(version.c_str(), f); fclose(f); } }
-    LOG("payload: %d file(s) written, %d failed", n, failed);
+    LOG("payload: %d file(s) written, %d removed, %d failed", n, removed, failed);
 }
 
 }  // namespace payload

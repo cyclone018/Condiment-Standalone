@@ -41,6 +41,8 @@ The current version is in `VERSION`.
 4. Start the game. The first time, it runs unmodded for a few minutes while Condiment prepares the mods for your
    game version; when the controllers buzz, restart it. The main menu's version then ends in `_CMOD_<version>`.
 
+To add more mods later, use **Add mods...** in the patcher and tap **Update mods** (keeps your saves).
+
 Read [Installing](docs/INSTALL.md) first: the first patch deletes the game's saves.
 
 The APK contains nothing from the game: each headset builds the game's C# wrappers itself from its installed copy.

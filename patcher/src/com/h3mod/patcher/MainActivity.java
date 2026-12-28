@@ -24,12 +24,13 @@ import android.widget.TextView;
 import java.io.*;
 import java.util.Arrays;
 
-/** One button: patch (or update) the installed game with the mods this app carries. */
+/** Patch (or update) the installed game with the mods this app carries, plus the ones the player adds. */
 public class MainActivity extends Activity {
     static final String GAME = "com.rustltd.h3vr2";
     static MainActivity current;
 
-    TextView status, log; Button patch, launch;
+    TextView status, log; Button patch, launch, addMods; LinearLayout modList;
+    static final int PICK_MODS = 7;
     final Handler ui = new Handler(Looper.getMainLooper());
     volatile boolean busy; boolean waitingForUninstall;
     String payloadVersion = "";
@@ -51,6 +52,16 @@ public class MainActivity extends Activity {
         launch.setOnClickListener(v -> { Intent i = getPackageManager().getLaunchIntentForPackage(GAME); if (i != null) startActivity(i); });
         row.addView(patch); row.addView(launch);
         root.addView(row);
+        // the mod installer: files picked here go into the game with the next patch / update
+        LinearLayout modsHead = new LinearLayout(this); modsHead.setOrientation(LinearLayout.HORIZONTAL);
+        modsHead.setGravity(Gravity.CENTER_VERTICAL); modsHead.setPadding(0, 24, 0, 0);
+        TextView mh = text("Your mods", 22, Color.WHITE); mh.setTypeface(Typeface.DEFAULT_BOLD); mh.setPadding(0, 0, 24, 0);
+        addMods = new Button(this); addMods.setTextSize(18); addMods.setText("Add mods...");
+        addMods.setOnClickListener(v -> pickMods());
+        modsHead.addView(mh); modsHead.addView(addMods);
+        root.addView(modsHead);
+        modList = new LinearLayout(this); modList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(modList);
         log = text("", 15, Color.rgb(150, 220, 160)); log.setTypeface(Typeface.MONOSPACE); log.setPadding(0, 24, 0, 0);
         ScrollView sv = new ScrollView(this); sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
@@ -80,6 +91,51 @@ public class MainActivity extends Activity {
         say("probe: move back " + back + " (original exists " + f.exists() + ")");
         say("probe: " + (out && back ? "OK" : "FAILED"));
     }
+    // ------------------------------------------------------------ mod installer
+    void pickMods() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(i, PICK_MODS); }
+        catch (Exception e) { say("Couldn't open the file picker: " + e); }
+    }
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_MODS || res != RESULT_OK || data == null) return;
+        final java.util.List<Uri> uris = new java.util.ArrayList<>();
+        if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        new Thread(() -> {
+            for (Uri u : uris) say(UserMods.add(this, u));
+            say("Tap \"Update mods\" to put them in the game (keeps your saves).");
+            ui.post(this::refresh);
+        }, "add-mods").start();
+    }
+    void showMods() {
+        modList.removeAllViews();
+        java.util.List<File> mods = UserMods.list(this);
+        if (mods.isEmpty()) {
+            modList.addView(text("None yet. Add BepInEx plugins (.dll), native mods (.so) or mod zips, e.g. from Downloads.", 15, Color.rgb(150, 155, 165)));
+            return;
+        }
+        for (File f : mods) {
+            LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
+            TextView t = text(f.getName() + "   (" + UserMods.kind(f.getName()) + ", " + Math.max(1, f.length() / 1024) + " KB)", 16, Color.rgb(220, 225, 235));
+            Button rm = new Button(this); rm.setText("Remove"); rm.setTextSize(14);
+            rm.setOnClickListener(v -> {
+                if (busy) return;
+                if (f.delete()) say("Removed " + f.getName() + ". Tap \"Update mods\" to take it out of the game.");
+                refresh();
+            });
+            r.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            r.addView(rm);
+            modList.addView(r);
+        }
+    }
+    /** What the game gets: the bundled payload's version, plus a hash of the added mods. */
+    String effectiveVersion() { String h = UserMods.hash(this); return h.isEmpty() ? payloadVersion : payloadVersion + "+" + h; }
+
     TextView text(String s, int sp, int color) { TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); return t; }
 
     @Override protected void onResume() {
@@ -109,6 +165,8 @@ public class MainActivity extends Activity {
         return false;
     }
     void refresh() {
+        showMods();
+        addMods.setEnabled(!busy);
         if (busy) return;
         PackageInfo p = gameInfo();
         String mods = "Condiment Standalone CMOD_" + versionName() + "  (tested with game " + gameVersion() + ")";
@@ -128,7 +186,7 @@ public class MainActivity extends Activity {
                       .append(": the loader should work, but mods that change game code may need updating.");
         status.setText(s);
         patch.setEnabled(true);
-        patch.setText(installed != null && installed.equals(payloadVersion) ? "Reinstall mods"
+        patch.setText(installed != null && installed.equals(effectiveVersion()) ? "Reinstall mods"
                     : installed != null || ours ? "Update mods" : "Patch game");
     }
     String versionName() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; } }
@@ -176,7 +234,7 @@ public class MainActivity extends Activity {
         if (p == null && built != null) { install(); return; }
         if (p == null) return;
         if (!getPackageManager().canRequestPackageInstalls()) { askInstallPermission(); return; }
-        busy = true; patch.setEnabled(false); log.setText("");
+        busy = true; patch.setEnabled(false); addMods.setEnabled(false); log.setText("");
         final File src = new File(p.applicationInfo.sourceDir);
         final boolean ours = signedByUs(p);
         new Thread(() -> {
@@ -184,8 +242,14 @@ public class MainActivity extends Activity {
                 File dir = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
                 File payload = new File(dir, "payload.zip"), unsigned = new File(dir, "unsigned.apk"), signed = new File(dir, "h3vr2_modded.apk");
                 say("Unpacking mods...");
-                try (InputStream in = getAssets().open("payload.zip"); OutputStream out = new FileOutputStream(payload)) {
-                    byte[] b = new byte[1 << 20]; for (int r; (r = in.read(b)) > 0; ) out.write(b, 0, r);
+                java.util.List<File> added = UserMods.list(this);
+                if (added.isEmpty()) {
+                    try (InputStream in = getAssets().open("payload.zip"); OutputStream out = new FileOutputStream(payload)) {
+                        byte[] b = new byte[1 << 20]; for (int r; (r = in.read(b)) > 0; ) out.write(b, 0, r);
+                    }
+                } else {
+                    say("Adding your " + added.size() + " mod file(s)...");
+                    try (InputStream in = getAssets().open("payload.zip")) { UserMods.merge(in, payload, effectiveVersion(), this, this::say); }
                 }
                 say("Building the modded game (about a minute)...");
                 long t = System.currentTimeMillis();

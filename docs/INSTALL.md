@@ -30,6 +30,21 @@ done
 The loader rebuilds `SaveData` from them on the next start. It only does so when there's no `SaveData` yet, so it
 can never overwrite progress.
 
+## Adding mods on the headset (mod installer)
+
+The patcher app has a **Your mods** list. Download mods on the Quest (e.g. with its browser into Downloads), then:
+1. Open the patcher, tap **Add mods...** and pick one or more files:
+   - `.dll`: a BepInEx 6 IL2CPP plugin, goes to `BepInEx/plugins/`
+   - `.so`: a native Condiment mod, goes to `mods/`
+   - `.zip`: a mod package. Its `BepInEx/plugins/`, `BepInEx/config/` and `mods/` folders are installed as they
+     are (also `plugins/` and `config/` at the top); other `.so` files go to `mods/`, everything else to
+     `BepInEx/plugins/<zip name>/`. Nothing can replace BepInEx itself, the runtime or your `mods/config.ini`.
+2. Tap **Update mods**. The patcher rebuilds the game with them (about a minute) and installs the update, which
+   keeps your saves.
+
+**Remove** takes a mod off the list; the next **Update mods** deletes it from the game too.
+Mods made for H3VR (the first game) or for BepInEx 5 don't work.
+
 ## A. The patcher app
 
 1. Get `Condiment_Standalone_CMOD_<version>.apk` from the repository's Releases page (a new build every week), or
