@@ -16,6 +16,8 @@ public class InstallReceiver extends BroadcastReceiver {
         }
         String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         MainActivity a = MainActivity.current;
-        if (a != null) a.runOnUiThread(() -> a.onInstallResult(status, msg == null ? "" : msg));
+        if (a == null) return;
+        if (intent.getBooleanExtra("self", false)) a.runOnUiThread(() -> a.onSelfUpdateResult(status, msg == null ? "" : msg));
+        else a.runOnUiThread(() -> a.onInstallResult(status, msg == null ? "" : msg));
     }
 }

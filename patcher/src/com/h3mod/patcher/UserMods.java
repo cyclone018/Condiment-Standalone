@@ -53,6 +53,31 @@ final class UserMods {
             if (in == null) return "Couldn't open " + name;
             copy(in, out);
         } catch (IOException e) { tmp.delete(); return "Couldn't copy " + name + ": " + e.getMessage(); }
+        return keep(c, name, tmp);
+    }
+
+    /** Saves a downloaded mod (Mods > Browse) if it has the expected size and SHA-256. Returns a line for the log. */
+    static String save(Context c, String name, InputStream in, long size, String sha256) {
+        name = new File(name).getName();
+        if (kind(name) == null) return "Skipped " + name + ": not a .dll, .so or .zip";
+        File tmp = new File(dir(c), name + ".part");
+        try (OutputStream out = new FileOutputStream(tmp)) {
+            MessageDigest h = MessageDigest.getInstance("SHA-256");
+            byte[] b = new byte[1 << 16];
+            long total = 0;
+            for (int r; (r = in.read(b)) > 0; ) {
+                if ((total += r) > size) throw new IOException("bigger than the mod list says");
+                h.update(b, 0, r); out.write(b, 0, r);
+            }
+            if (total != size) throw new IOException("got " + total + " of " + size + " bytes");
+            if (!ModRepo.hex(h.digest()).equals(sha256)) throw new IOException("the file doesn't match the mod list (SHA-256)");
+        } catch (Exception e) { tmp.delete(); return "Couldn't download " + name + ": " + e.getMessage(); }
+        return keep(c, name, tmp);
+    }
+
+    /** Checks a copied file (tmp) and moves it into the mod folder as name. */
+    static String keep(Context c, String name, File tmp) {
+        File dst = new File(dir(c), name);
         if (name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
             int usable;
             try { usable = entries(tmp, null).size(); }

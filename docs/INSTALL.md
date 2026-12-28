@@ -41,7 +41,7 @@ can never overwrite progress.
 4. On the headset open **Library → Unknown sources → Condiment Standalone Patcher**.
 5. It shows the installed game version and the version the patcher was tested with (it still patches others,
    with a warning). Tap **Patch game**
-   (**Update mods** / **Reinstall mods** on an already-modded game).
+   (**Update game** / **Refresh game** on an already-modded game).
    - The first time it asks to be allowed to install apps; allow it and tap Patch again.
    - Building the modded game takes about a minute.
    - **First patch over the store game:** it moves the game's content (the `.hdog` files in
@@ -63,17 +63,31 @@ headset and `patch_apk.sh` builds can update each other. Keep such a patcher to 
 
 ## Adding mods on the headset (mod installer)
 
-The patcher app has a **Your mods** list. Download mods on the Quest (e.g. with its browser into Downloads), then:
+The patcher's **Mods** list has two tabs.
+
+**Browse** lists the mods in the public [Condiment-Mods](https://github.com/cyclone018/Condiment-Mods) repo (the
+headset needs to be online). Tap **Install** on a mod, then **Update game**. The patcher checks every download
+against the size and SHA-256 in the repo's list. **Update** means a different file of that name is installed, e.g.
+an older version. To list a mod there, see that repo's README.
+
+**Updates.** When the patcher opens, it checks for a newer patcher release here on GitHub; if there is one, tap
+**Update patcher** (the download is checked against GitHub's SHA-256, and Android only installs it over a patcher
+signed with the same key). Mods installed from **Browse** that have a new version in the list are downloaded on
+their own, unless the new version was made for another game version; a ● badge marks them until the next
+**Update game** puts them in the game.
+
+**Installed** shows the mods the next patch or update puts in the game. To add a file you have, download it on the
+Quest (e.g. with its browser into Downloads), then:
 1. Open the patcher, tap **Add mods...** and pick one or more files:
    - `.dll`: a BepInEx 6 IL2CPP plugin, goes to `BepInEx/plugins/`
    - `.so`: a native Condiment mod, goes to `mods/`
    - `.zip`: a mod package. Its `BepInEx/plugins/`, `BepInEx/config/` and `mods/` folders are installed as they
      are (also `plugins/` and `config/` at the top); other `.so` files go to `mods/`, everything else to
      `BepInEx/plugins/<zip name>/`. Nothing can replace BepInEx itself, the runtime or your `mods/config.ini`.
-2. Tap **Update mods**. The patcher rebuilds the game with them (about a minute) and installs the update, which
+2. Tap **Update game**. The patcher rebuilds the game with them (about a minute) and installs the update, which
    keeps your saves.
 
-**Remove** takes a mod off the list; the next **Update mods** deletes it from the game too.
+**Remove** takes a mod off the list; the next **Update game** deletes it from the game too.
 Mods made for H3VR (the first game) or for BepInEx 5 don't work.
 
 ## B. From a PC with adb
