@@ -1,4 +1,7 @@
-// Component lookups through Unity's non-generic (System.Type) methods. The wrappers' generic
+// Helpers that need the game's wrappers, so they're compiled into each plugin rather than into H3Mod.Host.dll
+// (which is built without any game files). The SamplePlugin .csproj includes this file.
+//
+// UnityX: component lookups through Unity's non-generic (System.Type) methods. The wrappers' generic
 // versions (GetComponent<T>, Instantiate<T>, ...) fail on this game with "not a generic method
 // definition", so plugins should use these instead.
 using Il2CppInterop.Runtime;
@@ -26,6 +29,14 @@ namespace H3Mod {
             var r = new T[a.Length];
             for (int i = 0; i < a.Length; i++) r[i] = a[i]?.TryCast<T>();
             return r;
+        }
+    }
+
+    public static class GameX {
+        /// <summary>The game's InteractionHand for a hand (null until the hands exist).</summary>
+        public static Il2CppFootlong.InteractionHand Hand(Hand h) {
+            System.IntPtr p = Game.HandPtr(h);
+            return p == System.IntPtr.Zero ? null : new Il2CppFootlong.InteractionHand(p);
         }
     }
 }

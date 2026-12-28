@@ -2,7 +2,7 @@
 // It does what BepInEx's doorstop + Linux launcher do on PC, then runs BepInEx's own preloader:
 //   - BepInEx folder at files/BepInEx (core, interop, plugins, patchers, config, LogOutput.log)
 //   - "GameAssembly" -> libil2cpp.so, "dobby" -> dotnet_host.so's Dobby-compatible exports
-//   - interop assemblies come pre-generated from the PC (./gen_interop.sh), never regenerated here
+//   - interop assemblies are made by InteropBuilder on the first start per game version (or pushed from a PC)
 using System;
 using System.IO;
 using System.Reflection;
@@ -44,7 +44,7 @@ namespace H3Mod {
             __result = _il2cpp; return false;
         }
         static readonly Action FrameFn = Game.RunFrame;   // kept alive: native code calls it every frame
-        // The wrappers come from the PC, so tell BepInEx they match this game build (silences its
+        // The wrappers aren't BepInEx's own, so tell BepInEx they match this game build (silences its
         // "possibly out of date" warning). Updated whenever the game binary changes.
         static void WriteInteropHash(string root) {
             string file = Path.Combine(root, "interop", "assembly-hash.txt");
@@ -57,10 +57,10 @@ namespace H3Mod {
         }
 
         const string DefaultConfig =
-@"## Written by the H3VR2 Android host on first run. BepInEx adds the remaining settings itself.
+@"## Written by Condiment Standalone on first run. BepInEx adds the remaining settings itself.
 
 [IL2CPP]
-## The wrappers in BepInEx/interop are generated on the PC (./gen_interop.sh): never on the headset.
+## Condiment makes the wrappers in BepInEx/interop itself (or they're pushed from a PC): BepInEx mustn't.
 UpdateInteropAssemblies = false
 
 [Detours]
@@ -123,11 +123,18 @@ Enabled = false
                 Paths.SetExecutablePath(Path.Combine(files, "H3VR2"), root);
                 Logger.Listeners.Add(new LogcatListener());
 
+                Native.OnFrame(Marshal.GetFunctionPointerForDelegate(FrameFn));
+                Game.OnFrame(InteropBuilder.Tick, "Condiment");
+                string gamePath = Environment.GetEnvironmentVariable("BEPINEX_GAME_ASSEMBLY_PATH");
+                if (gamePath == null || !InteropBuilder.Ready(root, gamePath, unity)) {
+                    Native.Log(gamePath == null ? "BepInEx not started: libil2cpp.so's path is unknown"
+                                                : "BepInEx starts on the next game start, once the wrappers are made");
+                    return;
+                }
                 WriteInteropHash(root);
                 Arm64Il2Cpp.Locate(il2cpp);
                 Arm64Il2Cpp.Patch(new HarmonyLib.Harmony("h3mod.arm64"));
                 Native.Log("Harmony works: Il2CppInterop patched for arm64");
-                Native.OnFrame(Marshal.GetFunctionPointerForDelegate(FrameFn));
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 BepInEx.Unity.IL2CPP.Preloader.Run();
                 Native.Log($"BepInEx preloader finished in {sw.ElapsedMilliseconds} ms; plugins load when the first scene starts");

@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
-# Builds out/Condiment_Standalone_Patcher.apk: a headset app that patches the installed game in one tap, with
-# everything this repo builds (loader, .NET runtime, BepInEx, game wrappers, your plugins and native mods,
+# Builds out/Condiment_Standalone_CMOD_<version>.apk: a headset app that patches the installed game in one tap, with
+# everything this repo builds (loader, .NET runtime, BepInEx, your plugins and native mods,
 # config.ini or config.example.ini). After installing it, no PC is needed.
 #
-# usage: ./build_patcher.sh <game version>      e.g. 20261221A (the patcher refuses any other version)
+# usage: ./build_patcher.sh [game version]     the version it's tested with (default: TESTED_GAME_VERSION);
+#        the patcher warns, but still patches, when the installed game differs.
+# Output name: out/Condiment_Standalone_CMOD_<VERSION>.apk (VERSION file).
 #   EMBED_KEY=1  put your keystore/condiment.jks key inside the app, so games patched on the headset and
 #                games from ./patch_apk.sh update each other in place. Only for your own headset: anyone with the
 #                APK has the key. Without it, each headset makes its own key in its Android Keystore.
 #   HOOKS=1      adds adb test hooks (am start ... --ez auto true [--ez build_only true] [--ez probe_obb true]).
 set -euo pipefail
 cd "$(dirname "$0")"
-GAME=${1:?usage: ./build_patcher.sh <game version, e.g. 20261221A>}
+GAME=${1:-$(tr -d ' \n' < TESTED_GAME_VERSION)}
+VERSION=$(tr -d ' \n' < VERSION)
+IFS=. read -r V1 V2 V3 <<< "$VERSION"; VCODE=$((V1 * 10000 + V2 * 100 + V3))
 BT=tools/android-14
 JAR=tools/dl/platform34/android-34/android.jar
 KS=${KS:-keystore/condiment.jks}; PASS=${KS_PASS:-condiment}
 APPKS=keystore/patcher_app.jks   # signs the patcher app itself
 EMBED_KEY=${EMBED_KEY:-0}; HOOKS=${HOOKS:-0}
-W=out/patcher_build; OUT=out/Condiment_Standalone_Patcher.apk; PKG=${PKG:-com.h3mod.patcher}
+W=out/patcher_build; OUT=out/Condiment_Standalone_CMOD_$VERSION.apk; PKG=${PKG:-com.h3mod.patcher}
 command -v javac >/dev/null || { echo "javac missing: install a JDK (17 or newer)"; exit 1; }
 [ -f "$JAR" ] || { echo "missing $JAR: run ./setup.sh"; exit 1; }
 
 echo "[1/6] build"
 ./build.sh >/dev/null
-[ -f out/dotnet/H3Mod.Host.dll ] || { echo "no C# build: run ./gen_interop.sh first"; exit 1; }
+[ -f out/dotnet/H3Mod.Host.dll ] || { echo "C# build failed"; exit 1; }
 rm -rf "$W"; mkdir -p "$W/assets" "$W/classes" "$W/dex" "$W/apksig" keystore
 echo "[2/6] payload"
 python3 -I scripts/make_payload.py "$GAME" "$W/assets/payload.zip"
@@ -49,7 +53,7 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-
 echo "[4/6] dex"
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class') "$W/apksig.jar"
 echo "[5/6] package"
-"$BT/aapt2" link -o "$W/unsigned.apk" --manifest patcher/AndroidManifest.xml --rename-manifest-package "$PKG" -I "$JAR" -A "$W/assets" -0 zip -0 so
+"$BT/aapt2" link -o "$W/unsigned.apk" --manifest patcher/AndroidManifest.xml --rename-manifest-package "$PKG" --version-name "$VERSION" --version-code "$VCODE" -I "$JAR" -A "$W/assets" -0 zip -0 so
 (cd "$W/dex" && zip -q ../unsigned.apk classes*.dex)
 "$BT/zipalign" -f -p 4 "$W/unsigned.apk" "$W/aligned.apk"
 echo "[6/6] sign"

@@ -19,10 +19,11 @@ Downloads into `tools/` (about 2.5 GB unpacked), each from its official source:
 | .NET 8 Mono runtime for android-arm64 8.0.34 | the runtime that runs inside the game |
 | BepInEx 6 IL2CPP, build be.794 | BepInEx, Il2CppInterop, HarmonyX |
 
-## 2. Game wrappers (once per game version)
+## 2. Game wrappers (for building plugins)
 
-Plugins compile against C# wrappers generated from the game's own code. Get the game's APK from the headset and
-generate them:
+The loader, the host and the patcher app build without anything from the game. **Plugins** compile against C#
+wrappers generated from the game's own code (on the headset, Condiment makes its own copy on the first start). To
+build plugins, get the game's APK from the headset and generate them:
 ```bash
 adb shell pm path com.rustltd.h3vr2           # package:/data/app/~~.../com.rustltd.h3vr2-.../base.apk
 adb pull /data/app/<...>/base.apk original/base.apk
@@ -42,9 +43,10 @@ made from the game, so they (like the APK) are never committed.
 | `out/mods/dotnet_host.so` | `host/` |
 | `out/mods/<name>.so` | each `mods/<name>.cpp` |
 | `out/dotnet/H3Mod.Host.dll` | `dotnet/H3Mod.Host` |
-| `out/plugins/<Name>.dll` | each `plugins/<Name>/<Name>.csproj` |
+| `out/plugins/<Name>.dll` | each `plugins/<Name>/<Name>.csproj` (needs the wrappers) |
 
-The C# part is skipped until the wrappers exist. Set `NDK=/path/to/ndk` to use another NDK.
+The version in `VERSION` goes into the loader (the `_CMOD_<version>` tag on the main menu), H3Mod.Host and the
+patcher app. Set `NDK=/path/to/ndk` to use another NDK.
 
 ## 4. Get it onto a headset
 
@@ -52,17 +54,18 @@ The C# part is skipped until the wrappers exist. Set `NDK=/path/to/ndk` to use a
 |---|---|
 | `./push.sh` | builds, then pushes native mods, the .NET runtime, BepInEx, wrappers and plugins over adb (skips unchanged files). Pushes `config.ini` only if the headset has none; `./push.sh --config` overwrites it. Needs a game that's already modded. |
 | `./patch_apk.sh [base.apk]` | builds `out/h3vr2_modded.apk`: the game with the loader inside, signed with `keystore/condiment.jks` (made on first run). |
-| `./build_patcher.sh <game version>` | builds `out/Condiment_Standalone_Patcher.apk`, the headset app with everything inside (see below). |
+| `./build_patcher.sh [game version]` | builds `out/Condiment_Standalone_CMOD_<version>.apk`, the headset app with everything inside (see below). |
 
 ### The patcher app
 
 ```bash
-./build_patcher.sh 20261221A
+./build_patcher.sh
 ```
-It packs everything `push.sh` would push into the app as `payload.zip`, together with the loader. Your plugins
-(`plugins/*`) and native mods (`mods/*.cpp`) are included, and `config.ini` if you have one (else
-`config.example.ini`). The game version you pass is checked against the installed game on the headset, so
-build it for the version your wrappers come from.
+It packs the loader, the .NET runtime, BepInEx and H3Mod.Host into the app as `payload.zip`, plus your plugins
+(`plugins/*`), native mods (`mods/*.cpp`) and `config.ini` if you have one (else `config.example.ini`). The game
+version (default `TESTED_GAME_VERSION`) is what the patcher reports as tested; it warns on other versions.
+The game's wrappers are **not** included (each headset makes its own); `INCLUDE_INTEROP=1` adds yours from
+`work/interop` for faster first starts on your own headsets. Don't share such a build: the wrappers come from the game.
 
 Options (environment variables):
 - `EMBED_KEY=1`: embed `keystore/condiment.jks` so patched games and `patch_apk.sh` builds share a key. Your own
@@ -76,9 +79,20 @@ Options (environment variables):
 The app is plain Java 8 with no AndroidX; it's compiled with `javac` and `d8` directly, so Android Studio and Gradle
 aren't needed. It signs the modded game with `apksig` (from build-tools), APK signature scheme v2.
 
+## The weekly GitHub build
+
+`.github/workflows/build.yml` builds the patcher on GitHub's servers every Monday (06:00 UTC), on every push to
+`main` that changes code, and on demand (Actions → Build APK → Run workflow). It runs `./setup.sh` and
+`./build_patcher.sh` and publishes `Condiment_Standalone_CMOD_<version>.apk` on the release `v<version>`; later
+builds of the same version replace that file. Bump `VERSION` for a new release.
+
+Signing: set the repository secrets `PATCHER_KEYSTORE_B64` (base64 of a JKS keystore) and `PATCHER_KEYSTORE_PASS`
+so every build signs the patcher app with the same key and installs over the previous one. Without them each
+build gets a throwaway key.
+
 ## Updating to a new game version
 
 1. Pull the new `base.apk` into `original/` and run `./gen_interop.sh`.
 2. `./build.sh`: compile errors show which game types or members your plugins use that changed.
-3. Rebuild the patcher (`./build_patcher.sh <new version>`) or the APK, and install as in [Installing](INSTALL.md).
-4. Check the log for `FAILED` hooks and `not found (game changed?)` warnings.
+3. Check the log on the headset for `FAILED` hooks and `not found (game changed?)` warnings.
+4. Once it's good, put the new version in `TESTED_GAME_VERSION`.

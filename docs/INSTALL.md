@@ -32,11 +32,15 @@ can never overwrite progress.
 
 ## A. The patcher app
 
-1. Get `Condiment_Standalone_Patcher.apk` (build it: [Building](BUILDING.md), `./build_patcher.sh <game version>`).
-2. Install it: `adb install Condiment_Standalone_Patcher.apk`, or sideload it with SideQuest.
+1. Get `Condiment_Standalone_CMOD_<version>.apk` from the repository's Releases page (a new build every week), or
+   build it yourself ([Building](BUILDING.md), `./build_patcher.sh`).
+2. Install it: `adb install Condiment_Standalone_CMOD_<version>.apk`, or sideload it with SideQuest. A newer patcher
+   that won't install over an older one ("signatures do not match") needs the old patcher uninstalled first; that
+   only removes the patcher app, not the game.
 3. **Close the game.** The game takes over the screen and would close the installer's prompts.
 4. On the headset open **Library → Unknown sources → Condiment Standalone Patcher**.
-5. It shows the installed game version and whether it matches the patcher. Tap **Patch game**
+5. It shows the installed game version and the version the patcher was tested with (it still patches others,
+   with a warning). Tap **Patch game**
    (**Update mods** / **Reinstall mods** on an already-modded game).
    - The first time it asks to be allowed to install apps; allow it and tap Patch again.
    - Building the modded game takes about a minute.
@@ -44,10 +48,12 @@ can never overwrite progress.
      `Android/obb/com.rustltd.h3vr2`) aside, asks you to confirm uninstalling the store version, installs the
      modded game, then puts the content back. If it can't move the content safely, it stops before uninstalling.
    - **Already modded:** it installs over it and keeps your saves.
-6. Start the game (the patcher has a **Launch game** button). The first start takes a little longer while the mods
-   unpack. Once a mod registers settings, the game's settings app has a **Mods** tab.
-
-A patcher only patches the game version it was built for; it says so if the installed game differs.
+6. Start the game (the patcher has a **Launch game** button).
+   - **First start** (and the first start after every game update): the mods unpack, then Condiment builds the
+     game's C# wrappers in the background, which takes a few minutes. Meanwhile the game runs normally but without
+     C# mods. When it's done the controllers buzz three times ("mods ready"): **restart the game**.
+   - From then on, every start loads the mods. The main menu's version text ends in `_CMOD_<version>`, and once a
+     mod registers settings, the game's settings app has a **Mods** tab.
 
 ### Signing keys
 
@@ -77,6 +83,8 @@ Then push the runtime, BepInEx and your mods (do this with the game closed):
 ```bash
 ./push.sh
 ```
+If you made wrappers with `./gen_interop.sh`, `push.sh` pushes them too and the first start loads mods right away;
+without them the headset builds its own on the first start, as above.
 Later loader updates: `./patch_apk.sh && adb install -r out/h3vr2_modded.apk` (keeps data, same key).
 Mod changes: `./push.sh`, then restart the game.
 
@@ -87,8 +95,8 @@ Mod changes: `./push.sh`, then restart the game.
 ```bash
 adb logcat -s H3Mod
 ```
-You should see the loader start, `leaderboard uploads blocked: yes / yes`, the .NET host start BepInEx, and your
-plugins load when the first scene starts. The same lines are in `files/mods/loader.log` on the headset, and
+You should see `Condiment Standalone <version>`, `leaderboard uploads blocked: yes / yes`, the .NET host start
+BepInEx (or, on a first start, `interop: ... wrappers ready`), and your plugins load when the first scene starts. The same lines are in `files/mods/loader.log` on the headset, and
 BepInEx writes `files/BepInEx/LogOutput.log`.
 
 ## Turning mods off, and uninstalling
@@ -102,6 +110,6 @@ BepInEx writes `files/BepInEx/LogOutput.log`.
 ## Game updates
 
 A store update can't install over the modded game (different signature). To move to a new game version: back up
-saves, uninstall, install and launch the new store version once, then patch again with a patcher (or wrappers and
-`patch_apk.sh`) built for the new version. Check the log for `FAILED` hooks and plugin warnings like
+saves, uninstall, install and launch the new store version once, then patch again (the first start then builds
+wrappers for the new version). Check the log for `FAILED` hooks and plugin warnings like
 `... not found (game changed?)`: those mods need fixing for the new version; the rest keep working.

@@ -16,6 +16,7 @@
     <Reference Include="$(Core)0Harmony.dll" Private="false" />
     <Reference Include="$(Core)Il2CppInterop.Runtime.dll" Private="false" />
     <Reference Include="$(Root)out/dotnet/H3Mod.Host.dll" Private="false" />
+    <Compile Include="$(Root)dotnet/PluginHelpers/*.cs" />
     <Reference Include="$(Interop)Il2Cppmscorlib.dll" Private="false" />
     <Reference Include="$(Interop)UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(Interop)Il2CppFootlong.dll" Private="false" />

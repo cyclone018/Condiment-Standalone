@@ -499,6 +499,7 @@ static void* watchdog(void*) {
 
 // ------------------------------------------------------------ mod loading ---
 #include "menu.inc"
+#include "version_tag.inc"
 
 static void* api_hand(int h) { return h >= 0 && h < 2 ? g_hands[h] : nullptr; }
 
@@ -575,6 +576,7 @@ static void start_modding(const char* where) {
         LOG("Could not block leaderboard uploads (game update?). Mods NOT loaded so modded scores can't be posted.");
         return;
     }
+    vtag::setup();
     load_mods();
 }
 
@@ -648,7 +650,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     mkdir(files.c_str(), 0770);
     mkdir(g_ext_dir.c_str(), 0770);
     g_logfile = fopen((g_ext_dir + "/loader.log").c_str(), "w");
-    LOG("Condiment Standalone v1 in %s", g_pkg.c_str());
+    LOG("Condiment Standalone " CONDIMENT_VERSION " in %s", g_pkg.c_str());
     payload::install(files);   // patcher-made APKs carry the mods inside
     import_saves(files);
 

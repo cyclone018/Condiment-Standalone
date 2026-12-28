@@ -7,14 +7,13 @@
 #   mods/              native mods (*.so), dotnet_host.so, config.ini, loader.log
 #   dotnet/native/     Mono runtime        dotnet/lib/  .NET class libraries     dotnet/managed/  H3Mod.Host.dll
 #   BepInEx/core/      BepInEx, Il2CppInterop, HarmonyX
-#   BepInEx/interop/   the game wrappers (./gen_interop.sh)
+#   BepInEx/interop/   the game wrappers (made on the headset, or pushed from ./gen_interop.sh)
 #   BepInEx/plugins/   plugin DLLs        BepInEx/config/  BepInEx.cfg + plugin configs      BepInEx/LogOutput.log
 #
 # usage: ./push.sh [--config]     --config: overwrite the headset's config.ini with config.ini from here
 set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh
-[ -f work/interop/Il2CppFootlong.dll ] || { echo "no game wrappers: run ./gen_interop.sh first"; exit 1; }
 RT=tools/dl/dotnet_rt/runtimes/android-arm64
 BX=tools/dl/bepinex
 F=/sdcard/Android/data/com.rustltd.h3vr2/files
@@ -33,12 +32,14 @@ push $RT/lib/net8.0/. $D/lib/
 push out/dotnet/H3Mod.Host.dll $D/managed/
 # BepInEx's libdobby.so is a Linux PC build and isn't used: dotnet_host.so provides Dobby's API.
 push $BX/BepInEx/core/*.dll $BX/dotnet/Microsoft.Extensions.*.dll $B/core/
-push work/interop/*.dll work/interop/*.db $B/interop/
-adb shell rm -f $B/interop/assembly-hash.txt   # recomputed on the next start
+if [ -f work/interop/Il2CppFootlong.dll ]; then   # optional: else the headset makes its own on the next start
+    push work/interop/*.dll work/interop/*.db $B/interop/
+    adb shell rm -f $B/interop/assembly-hash.txt $B/interop/condiment-source.txt   # recomputed on the next start
+fi
 adb shell "[ -f $B/config/BepInEx.cfg ]" || push host/BepInEx.cfg $B/config/
 for p in plugins/*/; do
     [ -d "$p" ] || continue
-    n=$(basename "$p"); push "out/plugins/$n.dll" $B/plugins/
+    n=$(basename "$p"); [ -f "out/plugins/$n.dll" ] && push "out/plugins/$n.dll" $B/plugins/
 done
 adb shell chmod -R a+rwX $M $D $B
 echo "pushed. Restart the game. Log:  adb logcat -s H3Mod"

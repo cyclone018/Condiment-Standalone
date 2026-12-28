@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.h3mod.patcher"
-    android:versionCode="1"
-    android:versionName="0.1.3">
+    package="com.h3mod.patcher">
+    <!-- versionName / versionCode come from the VERSION file (build_patcher.sh) -->
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="32" />
 

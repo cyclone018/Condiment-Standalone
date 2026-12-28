@@ -3,14 +3,17 @@
 #   out/libmain.so            the loader
 #   out/mods/dotnet_host.so   the .NET host that starts BepInEx
 #   out/mods/<name>.so        every native mod in mods/*.cpp
-# and, once ./gen_interop.sh has made the game's wrappers:
-#   out/dotnet/H3Mod.Host.dll and out/plugins/<Name>.dll for every plugins/<Name>/ project
+#   out/dotnet/H3Mod.Host.dll
+# and, once ./gen_interop.sh has made the game's wrappers (plugins compile against them):
+#   out/plugins/<Name>.dll for every plugins/<Name>/ project
+# The version (VERSION file) goes into the loader's _CMOD_ tag, H3Mod.Host and the patcher app.
 set -euo pipefail
 cd "$(dirname "$0")"
 NDK=${NDK:-tools/android-ndk-r27c}/toolchains/llvm/prebuilt/linux-x86_64/bin
 CXX="$NDK/aarch64-linux-android32-clang++"
 STRIP="$NDK/llvm-strip"
-FLAGS=(-std=c++17 -O2 -fPIC -shared -fvisibility=hidden -static-libstdc++ -Wall -Wno-unused-function -Iinclude
+VERSION=$(tr -d ' \n' < VERSION)
+FLAGS=(-DCONDIMENT_VERSION="\"$VERSION\"" -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -static-libstdc++ -Wall -Wno-unused-function -Iinclude
        -llog -ldl -lz -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
 [ -x "$CXX" ] || { echo "no NDK at $NDK: run ./setup.sh"; exit 1; }
 
@@ -32,15 +35,16 @@ for src in mods/*.cpp; do
     "$STRIP" --strip-unneeded "out/mods/$name.so"
 done
 
-if [ ! -f work/interop/Il2CppFootlong.dll ]; then
-    echo "[build] C# skipped: no game wrappers yet (./gen_interop.sh)"; exit 0
-fi
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 cs() { tools/dotnet/dotnet build -c Release "$@" 2>&1 | grep -E " error |warning CS8" | sort -u || true; }
-echo "[build] H3Mod.Host"
+echo "[build] H3Mod.Host $VERSION"
 rm -f out/dotnet/H3Mod.Host.dll
-cs -o out/dotnet dotnet/H3Mod.Host
+cs -p:Version="$VERSION" -o out/dotnet dotnet/H3Mod.Host
 [ -f out/dotnet/H3Mod.Host.dll ] || { echo "H3Mod.Host build failed"; exit 1; }
+if [ ! -f work/interop/Il2CppFootlong.dll ]; then
+    ls -d plugins/*/ >/dev/null 2>&1 && echo "[build] plugins skipped: no game wrappers yet (./gen_interop.sh)"
+    echo "[build] done"; exit 0
+fi
 for p in plugins/*/; do
     [ -d "$p" ] || continue
     n=$(basename "$p"); echo "[build] plugin $n"

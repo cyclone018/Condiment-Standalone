@@ -19,31 +19,31 @@ No PC is needed once a headset is set up.
 - **Condiment Standalone Patcher**: an Android app for the headset that patches the installed game in one tap,
   keeping the game's downloaded content, and updates an already-patched game in place (saves kept).
 
-Supported game build: **20261221A** (Unity 6000.3.3f1, arm64). Other builds need their wrappers regenerated
-(`./gen_interop.sh`), and mods that patch renamed game code need fixing.
+Tested game build: **20261221A** (Unity 6000.3.3f1, arm64), see `TESTED_GAME_VERSION`. Other builds work as far as
+the loader goes (wrappers are made per game version on the headset); mods that patch renamed game code need fixing.
+The current version is in `VERSION`.
 
 ## Documentation
 
 | | |
 |---|---|
 | [Installing](docs/INSTALL.md) | Patcher app or PC + adb, saves, uninstalling |
-| [Building](docs/BUILDING.md) | Toolchain setup, the build scripts, making the patcher app |
+| [Building](docs/BUILDING.md) | Toolchain setup, the build scripts, making the patcher app, the weekly GitHub build |
 | [Making C# mods](docs/PLUGINS.md) | BepInEx plugins: project setup, the Condiment API, IL2CPP pitfalls, debugging |
 | [Making native mods](docs/NATIVE_MODS.md) | C++ mods and the `H3ModAPI` |
 | [How it works](docs/HOW_IT_WORKS.md) | Loader, .NET host, payload, patcher internals |
 
-## Quick start (PC with adb, Linux)
+## Quick start
 
-```bash
-./setup.sh                                   # download the toolchain into tools/ (once)
-adb shell pm path com.rustltd.h3vr2          # find the installed game's APK, then pull it:
-adb pull <path>/base.apk original/base.apk
-./gen_interop.sh                             # make the game's C# wrappers (once per game version)
-./build_patcher.sh 20261221A                 # -> out/Condiment_Standalone_Patcher.apk
-adb install out/Condiment_Standalone_Patcher.apk
-```
-Then open **Condiment Standalone Patcher** on the headset (Library → Unknown sources) and tap **Patch game**.
+1. Download `Condiment_Standalone_CMOD_<version>.apk` from [Releases](../../releases) (built automatically every week).
+2. Install it on the Quest: `adb install Condiment_Standalone_CMOD_<version>.apk`, or with SideQuest.
+3. Close the game, open **Condiment Standalone Patcher** (Library → Unknown sources), tap **Patch game**.
+4. Start the game. The first time, it runs unmodded for a few minutes while Condiment prepares the mods for your
+   game version; when the controllers buzz, restart it. The main menu's version then ends in `_CMOD_<version>`.
+
 Read [Installing](docs/INSTALL.md) first: the first patch deletes the game's saves.
+
+The APK contains nothing from the game: each headset builds the game's C# wrappers itself from its installed copy.
 
 ## Layout
 
@@ -51,12 +51,14 @@ Read [Installing](docs/INSTALL.md) first: the first patch deletes the game's sav
 loader/        libmain.so: the loader (replaces Unity's libmain.so in the APK)
 host/          dotnet_host.so: starts .NET + BepInEx, Dobby-compatible hook API, audio for mods
 include/       h3mod.h (native mod API), mod_helpers.h
-dotnet/        H3Mod.Host (C# side of the host + plugin API), InteropGen (wrapper generator)
+dotnet/        H3Mod.Host (C# side of the host + plugin API, builds the wrappers on the headset),
+               PluginHelpers (source compiled into plugins), InteropGen (PC wrapper generator)
 patcher/       the on-headset patcher app (plain Java, no Android Studio needed)
 examples/      SamplePlugin (C#), native/slowmo.cpp (C++)
 plugins/       your C# plugin projects (plugins/<Name>/<Name>.csproj)
 mods/          your native mods (mods/<name>.cpp)
 scripts/       APK patching and payload packing used by the shell scripts
+.github/       the weekly APK build (GitHub Actions)
 ```
 
 ## License

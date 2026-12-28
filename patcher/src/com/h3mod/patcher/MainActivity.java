@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     void refresh() {
         if (busy) return;
         PackageInfo p = gameInfo();
-        String mods = "Mods in this patcher: " + payloadVersion + "  (CMOD " + versionName() + ")";
+        String mods = "Condiment Standalone CMOD_" + versionName() + "  (tested with game " + gameVersion() + ")";
         launch.setEnabled(p != null);
         if (p == null) {
             status.setText("H3VR2 is not installed.\nInstall it from the store first, then come back.\n\n" + mods);
@@ -120,14 +120,14 @@ public class MainActivity extends Activity {
         }
         String installed = Patcher.installedPayload(new File(p.applicationInfo.sourceDir));
         boolean ours = signedByUs(p);
-        boolean supported = gameVersion().equals(p.versionName) || installed != null;
+        boolean tested = gameVersion().equals(p.versionName);
         StringBuilder s = new StringBuilder("Game version " + p.versionName + (ours ? " (modded)" : " (store)") + "\n");
         if (installed != null) s.append("Mods installed: ").append(installed).append("\n");
         s.append(mods);
-        if (!supported) s.append("\n\nThis patcher is made for game version ").append(gameVersion())
-                         .append(", the game is ").append(p.versionName).append(". It can't patch this version.");
+        if (!tested) s.append("\n\nNot tested with game version ").append(p.versionName)
+                      .append(": the loader should work, but mods that change game code may need updating.");
         status.setText(s);
-        patch.setEnabled(supported);
+        patch.setEnabled(true);
         patch.setText(installed != null && installed.equals(payloadVersion) ? "Reinstall mods"
                     : installed != null || ours ? "Update mods" : "Patch game");
     }
@@ -268,7 +268,8 @@ public class MainActivity extends Activity {
         if (status == PackageInstaller.STATUS_SUCCESS) {
             say("Installed!");
             restoreContent();
-            say("The mods unpack the first time the game starts (give it a little longer).");
+            say("First start: the mods unpack, then the game runs unmodded for a few minutes while Condiment prepares");
+            say("the mods for this game version. When the controllers buzz, restart the game: the mods are loaded from then on.");
             say("If a mod uses the microphone: allow the game's microphone in Settings > Privacy > Microphone (or App permissions).");
             if (built != null) built.delete();
             built = null;

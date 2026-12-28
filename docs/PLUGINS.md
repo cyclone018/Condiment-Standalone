@@ -81,7 +81,9 @@ Menu.Button("Reset", "Do it", () => Reset());                 // runs on the mai
 ### `Game`
 - `Game.OnFrame(Action fn)`: called every frame on the main thread, before the game reads input. A callback
   that throws is logged and removed.
-- `Game.Hand(Hand.Left / Hand.Right)`: the game's `InteractionHand` (null until the hands exist).
+- `GameX.Hand(Hand.Left / Hand.Right)`: the game's `InteractionHand` (null until the hands exist). (From
+  `dotnet/PluginHelpers`; `Game.HandPtr(h)` gives the raw pointer.)
+- `Game.Version`: Condiment Standalone's version, e.g. `"0.1.0"`.
 - `Game.PatchReturn(method, value)` / `Game.Unpatch(method)`: make a tiny game method just return a constant, for
   getters too short for Harmony to hook. Pass the wrapper's `MethodBase`, e.g.
   `AccessTools.PropertyGetter(typeof(X), "Y")`.
@@ -100,7 +102,9 @@ The hotkey modifier is `hotkeys.modifier_hand` in config.ini: `0` hold left stic
 none. Prefer menu entries; keep hotkeys for things you need mid-fight.
 
 ### `UnityX`: component lookups
-On this game the wrappers' **generic** Unity methods (`GetComponent<T>()`, `Instantiate<T>()`, ...) fail with "not a
+`UnityX` and `GameX` live in `dotnet/PluginHelpers/` as source that each plugin compiles in (the sample's `.csproj`
+does it with `<Compile Include="$(Root)dotnet/PluginHelpers/*.cs" />`), because they use game types and
+H3Mod.Host.dll is built without the game. On this game the wrappers' **generic** Unity methods (`GetComponent<T>()`, `Instantiate<T>()`, ...) fail with "not a
 generic method definition". Use these instead:
 ```csharp
 var gun = go.Comp<FirearmBase>();             // GetComponent

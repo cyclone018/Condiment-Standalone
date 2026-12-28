@@ -131,11 +131,12 @@ namespace H3Mod {
             }
         }
 
-        /// <summary>The game's InteractionHand (null until the hands exist).</summary>
-        public static Il2CppFootlong.InteractionHand Hand(Hand h) {
-            IntPtr p = Native.Hand((int)h);
-            return p == IntPtr.Zero ? null : new Il2CppFootlong.InteractionHand(p);
-        }
+        /// <summary>The game's InteractionHand object (IntPtr.Zero until the hands exist). Wrap it with
+        /// GameX.Hand(h) from dotnet/PluginHelpers, or new Il2CppFootlong.InteractionHand(ptr).</summary>
+        public static IntPtr HandPtr(Hand h) => Native.Hand((int)h);
+
+        /// <summary>Condiment Standalone's version (the VERSION file), e.g. "0.1.0".</summary>
+        public static string Version => typeof(Game).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
 
         /// <summary>Native code address of a wrapped game method.</summary>
         public static unsafe IntPtr Code(MethodBase wrapped) {
