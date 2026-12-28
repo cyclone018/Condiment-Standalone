@@ -1,7 +1,8 @@
 # Builds the Condiment Standalone patcher APK and publishes it as a GitHub release.
 #   - every Monday 06:00 UTC, on every push to main that changes code, and by hand (Actions > Build APK > Run workflow)
 #   - release v<VERSION> (the VERSION file), asset Condiment_Standalone_CMOD_<VERSION>.apk; each build of the same
-#     version replaces the asset. Bump VERSION for a new release.
+#     version replaces the asset. Bump VERSION for a new release. The notes always list the commits since the
+#     previous version's release (scripts/release_notes.sh).
 # Nothing from the game is used or shipped: each headset makes the game's C# wrappers on its first start.
 #
 # Optional repository secrets, to sign every build with the same key (so the patcher app updates in place):
@@ -30,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the release notes list every commit since the previous release tag
 
       - uses: actions/setup-java@v4
         with:
@@ -90,7 +93,9 @@ jobs:
           store game deletes the game's saves: back them up first.
 
           First start after patching: the game runs unmodded for a few minutes while Condiment prepares the mods for
-          your game version. When the controllers buzz, restart the game."
+          your game version. When the controllers buzz, restart the game.
+
+          $(scripts/release_notes.sh "$V")"
           if gh release view "v$V" >/dev/null 2>&1; then
             gh release upload "v$V" "$apk" --clobber
             gh release edit "v$V" --notes "$notes"
