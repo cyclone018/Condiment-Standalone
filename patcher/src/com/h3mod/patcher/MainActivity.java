@@ -87,8 +87,31 @@ public class MainActivity extends Activity {
             if (getIntent().getBooleanExtra("probe_obb", false)) new Thread(this::probeObb, "probe").start();
             autoPatch = getIntent().getBooleanExtra("auto", false);
             buildOnly = getIntent().getBooleanExtra("build_only", false);
+            String other = getIntent().getStringExtra("check_package");
+            if (other != null) {
+                try {
+                    PackageInfo o = getPackageManager().getPackageInfo(other, PackageManager.GET_SIGNING_CERTIFICATES);
+                    say("check_package " + other + ": installer " + GameSource.installer(this, other) + ", refused: " + GameSource.refuse(this, o));
+                } catch (Exception e) { say("check_package " + other + ": " + e); }
+            }
+            if (getIntent().getBooleanExtra("check_source", false)) {
+                PackageInfo g = gameInfo();
+                say("check_source: installer " + (g == null ? "-" : GameSource.installer(this, GAME)) + ", developer-signed "
+                    + (g != null && GameSource.signedByDeveloper(g)) + ", ours " + (g != null && signedByUs(g))
+                    + ", refused: " + (g == null ? "no game" : String.valueOf(GameSource.refuse(this, g)))
+                    + ", kept build " + (BuildVault.file(this).exists() ? BuildVault.file(this).length() / (1024 * 1024) + " MB" : "none"));
+            }
         }
+        cleanBuilds();
         startupChecks();
+    }
+    /** The last build stays (encrypted, private): if the game is gone, it can be installed again without rebuilding.
+     *  Older patchers kept builds in shared storage; those are removed. */
+    void cleanBuilds() {
+        File ext = getExternalCacheDir();
+        if (ext != null) for (String n : new String[] {"h3vr2_modded.apk", "unsigned.apk", "payload.zip"}) new File(ext, n).delete();
+        File vault = BuildVault.file(this);
+        if (vault.exists() && gameInfo() == null) { built = vault; say("A modded game is ready to install. Tap \"Install modded game\"."); }
     }
     /** On start: is there a newer patcher, and do mods from the list have updates (downloaded right away)? */
     void startupChecks() {
@@ -273,6 +296,7 @@ public class MainActivity extends Activity {
             waitingForUninstall = false;
             if (gameInfo() == null) { say("Store version removed. Installing the modded game..."); install(); return; }
             say("The game is still installed (uninstall cancelled). Tap the button to try again.");
+            built = null;
             restoreContent();
         }
         if (!busy && !waitingForUninstall && built == null) restoreContent();
@@ -311,6 +335,12 @@ public class MainActivity extends Activity {
         String installed = Patcher.installedPayload(new File(p.applicationInfo.sourceDir));
         boolean ours = signedByUs(p);
         boolean tested = gameVersion().equals(p.versionName);
+        String refused = ours ? null : GameSource.refuse(this, p);
+        if (refused != null) {
+            status.setText("Game version " + p.versionName + "\n\n" + refused + "\n\n" + mods);
+            patch.setEnabled(false); patch.setText("Patch game");
+            return;
+        }
         StringBuilder s = new StringBuilder("Game version " + p.versionName + (ours ? " (modded)" : " (store)") + "\n");
         if (installed != null) s.append("Mods installed: ").append(installed).append("\n");
         s.append(mods);
@@ -366,13 +396,18 @@ public class MainActivity extends Activity {
         PackageInfo p = gameInfo();
         if (p == null && built != null) { install(); return; }
         if (p == null) return;
+        if (!signedByUs(p)) {
+            String refused = GameSource.refuse(this, p);
+            if (refused != null) { say(refused); refresh(); return; }
+        }
         if (!getPackageManager().canRequestPackageInstalls()) { askInstallPermission(); return; }
         busy = true; patch.setEnabled(false); addMods.setEnabled(false); log.setText("");
         final File src = new File(p.applicationInfo.sourceDir);
         final boolean ours = signedByUs(p);
         new Thread(() -> {
             try {
-                File dir = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
+                BuildVault.clear(this); built = null;
+                File dir = BuildVault.workDir(this);   // private to the patcher
                 File payload = new File(dir, "payload.zip"), unsigned = new File(dir, "unsigned.apk"), signed = new File(dir, "h3vr2_modded.apk");
                 say("Unpacking mods...");
                 java.util.List<File> added = UserMods.list(this);
@@ -392,9 +427,10 @@ public class MainActivity extends Activity {
                 SigningKey k = SigningKey.get(MainActivity.this);
                 Patcher.sign(unsigned, signed, k.key, k.cert);
                 unsigned.delete();
-                say("Built in " + (System.currentTimeMillis() - t) / 1000 + " s (" + signed.length() / (1024 * 1024) + " MB)");
-                built = signed;
-                if (buildOnly) { say("build_only: signed with " + SigningKey.get(MainActivity.this).cert.getSubjectX500Principal().getName() + " -> " + signed); ui.post(() -> { busy = false; refresh(); }); return; }
+                long size = signed.length();
+                built = BuildVault.seal(this, signed);
+                say("Built in " + (System.currentTimeMillis() - t) / 1000 + " s (" + size / (1024 * 1024) + " MB)");
+                if (buildOnly) { say("build_only: signed with " + SigningKey.get(MainActivity.this).cert.getSubjectX500Principal().getName() + " -> " + built); ui.post(() -> { busy = false; refresh(); }); return; }
                 ui.post(() -> {
                     busy = false;
                     if (ours) { say("Installing the update (keeps your saves)..."); install(); }
@@ -433,10 +469,11 @@ public class MainActivity extends Activity {
                 PackageInstaller pi = getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 sp.setAppPackageName(GAME);
-                sp.setSize(built.length());
+                long size = BuildVault.apkLength(built);
+                sp.setSize(size);
                 int id = pi.createSession(sp);
                 try (PackageInstaller.Session s = pi.openSession(id)) {
-                    try (OutputStream o = s.openWrite("base.apk", 0, built.length()); InputStream in = new FileInputStream(built)) {
+                    try (OutputStream o = s.openWrite("base.apk", 0, size); InputStream in = BuildVault.open(built)) {
                         byte[] b = new byte[1 << 20]; for (int r; (r = in.read(b)) > 0; ) o.write(b, 0, r);
                         s.fsync(o);
                     }
@@ -508,8 +545,7 @@ public class MainActivity extends Activity {
             say("First start: the mods unpack, then the game runs unmodded for a few minutes while Condiment prepares");
             say("the mods for this game version. When the controllers buzz, restart the game: the mods are loaded from then on.");
             say("If a mod uses the microphone: allow the game's microphone in Settings > Privacy > Microphone (or App permissions).");
-            if (built != null) built.delete();
-            built = null;
+            built = null;   // the encrypted build stays, for a reinstall without rebuilding
         } else say("Install didn't finish (" + status + "): " + message);
         refresh();
     }

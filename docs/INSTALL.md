@@ -44,6 +44,12 @@ can never overwrite progress.
    (**Update game** / **Refresh game** on an already-modded game).
    - The first time it asks to be allowed to install apps; allow it and tap Patch again.
    - Building the modded game takes about a minute.
+   - **Only a store copy is patched.** Before the first patch the patcher checks that the game was installed by
+     the Meta store and is signed by its developer; a copy from anywhere else (sideloaded, or changed) is refused.
+     A game the patcher already modded is updated as usual.
+   - The modded game is built in the patcher's private storage, encrypted with a key that never leaves the headset,
+     so no installable copy of the game is left where other apps, file managers or adb can reach it. The last build
+     is kept there, so the modded game can be installed again without rebuilding.
    - **First patch over the store game:** it moves the game's content (the `.hdog` files in
      `Android/obb/com.rustltd.h3vr2`) aside, asks you to confirm uninstalling the store version, installs the
      modded game, then puts the content back. If it can't move the content safely, it stops before uninstalling.
