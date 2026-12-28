@@ -27,7 +27,7 @@
  SOFTWARE.
  */
 #pragma once
-#define A64_MAX_BACKUPS 256
+#define A64_MAX_BACKUPS 4096   // Harmony native detours (co-op patches many methods): 256 ran out
 
 #ifdef __cplusplus
 extern "C" {
