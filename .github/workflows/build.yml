@@ -89,7 +89,7 @@ jobs:
           notes="Condiment Standalone CMOD_$V, built $DATE from ${GITHUB_SHA::7}. Tested with H3VR2 $GAME.
 
           Install: see docs/INSTALL.md. In short: adb install (or SideQuest) this APK, close the game, open
-          Condiment Standalone Patcher from Library > Unknown sources and tap Patch game. The first patch over the
+          Condiment Standalone Patcher from Library > Unknown sources and tap PATCHR. The first patch over the
           store game deletes the game's saves: back them up first.
 
           First start after patching: the game runs unmodded for a few minutes while Condiment prepares the mods for
