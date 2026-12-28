@@ -53,7 +53,8 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-
 echo "[4/6] dex"
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class') "$W/apksig.jar"
 echo "[5/6] package"
-"$BT/aapt2" link -o "$W/unsigned.apk" --manifest patcher/AndroidManifest.xml --rename-manifest-package "$PKG" --version-name "$VERSION" --version-code "$VCODE" -I "$JAR" -A "$W/assets" -0 zip -0 so
+"$BT/aapt2" compile --dir patcher/res -o "$W/res.zip"   # the app icon and the title logo (patcher/art/icon.svg)
+"$BT/aapt2" link -o "$W/unsigned.apk" "$W/res.zip" --manifest patcher/AndroidManifest.xml --rename-manifest-package "$PKG" --version-name "$VERSION" --version-code "$VCODE" -I "$JAR" -A "$W/assets" -0 zip -0 so
 (cd "$W/dex" && zip -q ../unsigned.apk classes*.dex)
 "$BT/zipalign" -f -p 4 "$W/unsigned.apk" "$W/aligned.apk"
 echo "[6/6] sign"

@@ -1,8 +1,34 @@
-# Condiment Standalone
+<p align="center"><img src="patcher/art/icon-512.png" width="140" alt="Condiment Standalone icon: a mustard squeeze bottle"></p>
 
-A modloader for **Hot Dogs, Horseshoes & Hand Grenades 2** (H3VR2) running **standalone on Meta Quest**.
-It runs C# **BepInEx 6** plugins (HarmonyX, Il2CppInterop) and native C++ mods inside the Quest build of the game.
-No PC is needed once a headset is set up.
+<h1 align="center">Condiment Standalone</h1>
+
+<p align="center">
+  <b>Mods for Hot Dogs, Horseshoes &amp; Hand Grenades 2 on Meta Quest. No PC needed.</b><br>
+  <a href="https://github.com/cyclone018/Condiment-Standalone/releases/latest">Download the patcher</a> ·
+  <a href="docs/INSTALL.md">Install guide</a> ·
+  <a href="https://github.com/cyclone018/Condiment-Mods">Mods</a> ·
+  <a href="docs/PLUGINS.md">Make a mod</a>
+</p>
+
+A modloader for **H3VR2** running **standalone on Meta Quest**. It runs C# **BepInEx 6** plugins (HarmonyX,
+Il2CppInterop) and native C++ mods inside the Quest build of the game. Install the patcher on the headset, tap
+**PATCHR**, and pick mods from the built-in list.
+
+<p align="center"><img src="patcher/art/screenshot-home.png" width="720" alt="The patcher's home screen: PATCHR, LAUNCHR, MODR, UPDATR, LOGR and HELPR tiles"></p>
+
+## The patcher
+
+| Tile | What it does |
+|---|---|
+| **PATCHR** | Patches the store game in one tap, or updates / refreshes an already modded game (saves kept) |
+| **LAUNCHR** | Starts the game |
+| **MODR** | Your mods, the [Condiment-Mods](https://github.com/cyclone018/Condiment-Mods) list (one-tap install, automatic updates) and your own files |
+| **UPDATR** | Updates the patcher itself when a new release is out |
+| **LOGR** | What the patcher is doing, step by step |
+| **HELPR** | Opens the install guide |
+
+It only patches a game installed from the Meta store, and keeps the modded game it builds encrypted in its own
+private storage, so it never leaves an installable copy of the game lying around.
 
 > Unofficial and not affiliated with RUST LTD. H3VR2 belongs to RUST LTD. This repository contains no game files:
 > you need your own copy of the game, and everything game-derived (the APK, the generated wrappers) stays on

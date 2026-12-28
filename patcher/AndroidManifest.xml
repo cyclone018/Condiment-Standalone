@@ -13,8 +13,8 @@
         <package android:name="com.rustltd.h3vr2" />
     </queries>
 
-    <application android:label="Condiment Standalone Patcher" android:allowBackup="false">
-        <activity android:name=".MainActivity" android:exported="true"
+    <application android:label="Condiment Standalone Patcher" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
+        <activity android:name=".MainActivity" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
