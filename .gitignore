@@ -1,0 +1,17 @@
+# Downloaded tools (./setup.sh)
+/tools
+# The game and anything made from it: never commit these (they're RUST LTD's)
+/original
+/work
+*.apk
+*.obb
+*.hdog
+# Build output
+/out
+bin/
+obj/
+# Your signing keys and personal config
+/keystore
+*.jks
+*.pk8
+config.ini

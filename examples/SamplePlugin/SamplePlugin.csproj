@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A BepInEx 6 IL2CPP plugin for H3VR2 on Condiment Standalone.
+       Copy this folder to plugins/<Name>/, rename the .csproj to <Name>.csproj; ./build.sh builds it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Root>$(MSBuildThisFileDirectory)../../</Root>
+    <Core>$(Root)tools/dl/bepinex/BepInEx/core/</Core>
+    <Interop>$(Root)work/interop/</Interop>
+  </PropertyGroup>
+  <!-- Private="false": these are already on the headset, only your DLL is copied. -->
+  <ItemGroup>
+    <Reference Include="$(Core)BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Core)0Harmony.dll" Private="false" />
+    <Reference Include="$(Core)Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Root)out/dotnet/H3Mod.Host.dll" Private="false" />
+    <Reference Include="$(Interop)Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)Il2CppFootlong.dll" Private="false" />
+  </ItemGroup>
+</Project>

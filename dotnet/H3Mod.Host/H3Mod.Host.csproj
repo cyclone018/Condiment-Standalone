@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <PropertyGroup>
+    <Core>$(MSBuildThisFileDirectory)../../tools/dl/bepinex/BepInEx/core/</Core>
+    <Interop>$(MSBuildThisFileDirectory)../../work/interop/</Interop>
+  </PropertyGroup>
+  <!-- compile-time only: on the headset these come from files/dotnet/{bepinex,interop} -->
+  <ItemGroup>
+    <Reference Include="$(Core)Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Core)Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(Core)AssetRipper.Primitives.dll" Private="false" />
+    <Reference Include="$(MSBuildThisFileDirectory)../../tools/dl/bepinex/dotnet/Microsoft.Extensions.Logging.Abstractions.dll" Private="false" />
+    <Reference Include="$(Core)BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)0Harmony.dll" Private="false" />
+    <Reference Include="$(Core)BepInEx.Preloader.Core.dll" Private="false" />
+    <Reference Include="$(Core)BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Interop)Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)Il2CppFootlong.dll" Private="false" />
+  </ItemGroup>
+</Project>
