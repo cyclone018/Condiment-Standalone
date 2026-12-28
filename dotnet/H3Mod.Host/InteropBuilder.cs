@@ -54,6 +54,7 @@ namespace H3Mod {
             try {
                 Native.Log("interop: first start for this game version: making the C# wrappers (a few minutes; the game runs without mods meanwhile)");
                 Say("Condiment: preparing mods...", 1);
+                Native.Notify(2, "FIRST START: Condiment is preparing mods (2-3 minutes).\nMods are off until then. Keep the game open.");
                 Directory.CreateDirectory(cache);
                 string meta = Path.Combine(cache, "global-metadata.dat");
                 ExtractMetadata(il2cpp, meta);
@@ -83,9 +84,11 @@ namespace H3Mod {
                 Directory.Move(tmp, dir);
                 Native.Log($"interop: {Directory.GetFiles(dir, "*.dll").Length} wrappers ready in {sw.Elapsed.TotalSeconds:F0} s. Restart the game to load the mods.");
                 Say("Condiment: mods ready. Restart the game.", 3);
+                Native.Notify(2, "MODS READY: close the game and start it again.");
             } catch (Exception e) {
                 Native.Log("interop: building the wrappers failed: " + e);
                 Say("Condiment: preparing mods failed (see log)", 2);
+                Native.Notify(2, "Condiment couldn't prepare the mods (see the log). Mods stay off.");
             }
         }
 

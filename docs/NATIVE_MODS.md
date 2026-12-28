@@ -74,7 +74,7 @@ Check `api->version` before using newer members (current: 3).
 | `cfg_bool`, `cfg_float`, `cfg_set_bool`, `cfg_set_float` (v2) | config.ini, live-reloaded |
 | `on_frame(cb)` | every frame, main thread |
 | `button(key, hand)`, `button_down(key, hand)` | controller state, inside `on_frame` only |
-| `notify(hand, msg)` | log + buzz |
+| `notify(hand, msg)` | log + buzz; hand 2 instead sets the status line under the menus' version text (`""` clears it) |
 | `menu_toggle`, `menu_slider`, `menu_choice`, `menu_button` (v2) | entries in the Mods tab |
 | `hand(H3_LEFT / H3_RIGHT)` (v3) | the game's `InteractionHand` object |
 

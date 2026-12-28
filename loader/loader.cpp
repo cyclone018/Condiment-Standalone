@@ -351,7 +351,17 @@ static bool api_button(int key, int hand) {
 static bool api_button_down(int key, int hand) {
     return g_input && p_GetButtonDownRaw && p_GetButtonDownRaw(g_input, key, hand, m_GetButtonDownRaw);
 }
+// A status line under the version text on the main menu and wrist menu (version_tag.inc), set with notify(2, msg):
+// e.g. "preparing mods" on the first start of a game version. "" clears it.
+static std::mutex g_status_mu;
+static std::string g_status;
 static void api_notify(int hand, const char* msg) {
+    if (hand == 2) {
+        std::lock_guard<std::mutex> lock(g_status_mu);
+        g_status = msg ? msg : "";
+        LOG("status line: %s", g_status.empty() ? "(cleared)" : g_status.c_str());
+        return;
+    }
     LOG(">> %s", msg);
     if (hand >= 0 && hand < 2 && g_hands[hand] && p_PlayHapticBuzz)
         p_PlayHapticBuzz(g_hands[hand], 0.6f, 0.12f, m_PlayHapticBuzz);

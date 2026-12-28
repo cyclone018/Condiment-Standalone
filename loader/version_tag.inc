@@ -1,6 +1,7 @@
 // ---------------------------------------------------------- version tag ---
 // Appends "_CMOD_<version>" to the game's version text on the main menu and the wrist menu
 // (e.g. 20261221A_CMOD_0.1.0), so a modded game is easy to tell apart, in screenshots too.
+// Under it goes the status line (notify(2, msg) in loader.cpp), e.g. the first-start "preparing mods" warning.
 // CONDIMENT_VERSION comes from the VERSION file (build.sh). Included by loader.cpp.
 #ifndef CONDIMENT_VERSION
 #define CONDIMENT_VERSION "dev"
@@ -20,10 +21,16 @@ static void tag(void* label) {
     if (n <= 0 || n > 200) return;
     std::string u;
     for (int i = 0; i < n; i++) { if (c[i] >= 0x80) return; u += (char)c[i]; }   // plain ASCII only, never mangle
-    if (u.find("_CMOD") != std::string::npos) return;
-    while (!u.empty() && (u.back() == ' ' || u.back() == '\n' || u.back() == '\r')) u.pop_back();
-    u += "_CMOD_" CONDIMENT_VERSION;
-    set_text(label, api_string_new(u.c_str()), mi_set);
+    std::string want = u.substr(0, u.find("_CMOD"));          // the game's own text, without what we added before
+    while (!want.empty() && (want.back() == ' ' || want.back() == '\n' || want.back() == '\r')) want.pop_back();
+    want += "_CMOD_" CONDIMENT_VERSION;
+    {
+        std::lock_guard<std::mutex> lock(g_status_mu);
+        for (char ch : g_status) if ((unsigned char)ch >= 0x80) return;   // ASCII only, like the label
+        if (!g_status.empty()) want += "\n<b><color=#FFC040>" + g_status + "</color></b>";
+    }
+    if (want == u) return;
+    set_text(label, api_string_new(want.c_str()), mi_set);
 }
 
 struct Menu { const char* cls; int off = -1; void (*orig)(void*, const MethodInfo*) = nullptr; int frames = 0; };
