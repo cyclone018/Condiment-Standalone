@@ -93,6 +93,12 @@ scripts/       APK patching and payload packing used by the shell scripts
 
 Condiment Standalone's own code is MIT licensed ([LICENSE](LICENSE)).
 
+## AI Disclosure 
+Yes, AI was used heavily for this project. This project was mostly intended to be a hobby project to just see if it was possible to mod the game in this context. However, I believe it would be cool to show the world what we had came up with into what pertains to the modding of this amazing game. AS this is a hobby project, don't expect me to be on top of it constantly. If something doesnt work, a report/logs/anything would be amazing! Feature Requests would be appreciated too.
+
+**Models Used:**
+- Claude Opus 5.5 (Medium)
+
 ## Credits
 
 - [BepInEx](https://github.com/BepInEx/BepInEx) 6 (LGPL-2.1), [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop)
