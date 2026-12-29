@@ -571,6 +571,8 @@ static void load_mods() {
     LOG("%d mod(s) loaded", loaded);
 }
 
+namespace bridge { extern bool safe; void stage(const char*); }   // bridge.inc
+
 static std::atomic<bool> g_started{false};
 static void start_modding(const char* where) {
     if (g_started.exchange(true)) return;
@@ -587,7 +589,10 @@ static void start_modding(const char* where) {
         return;
     }
     vtag::setup();
+    bridge::stage("loading");
+    if (bridge::safe) { LOG("safe mode: no mods loaded"); bridge::stage("mods_loaded"); return; }
     load_mods();
+    bridge::stage("mods_loaded");
 }
 
 static void* (*o_il2cpp_init)(const char*) = nullptr;
@@ -650,6 +655,7 @@ static void import_saves(const std::string& files) {
 }
 
 #include "payload.inc"
+#include "bridge.inc"
 
 // ----------------------------------------------------------- entry point ---
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
@@ -663,6 +669,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     LOG("Condiment Standalone " CONDIMENT_VERSION " in %s", g_pkg.c_str());
     payload::install(files);   // patcher-made APKs carry the mods inside
     import_saves(files);
+    bridge::start(g_pkg, files);   // the patcher's tools: logs, settings, safe mode, mods kept out
 
     jint ver = JNI_VERSION_1_6;
     void* orig = dlopen("libmain_orig.so", RTLD_NOW | RTLD_GLOBAL);

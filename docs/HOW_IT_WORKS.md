@@ -69,3 +69,21 @@
 On start, the loader finds its own `base.apk` through `/proc/self/maps`, reads the payload version, and unpacks it
 into `files/` when it differs from `mods/.payload`. It never replaces an existing `mods/config.ini` or anything in
 `SaveData`.
+
+## The bridge (patcher tools)
+
+The patcher can't read the game's own folder (`Android/data/<game>`), but an app that may install packages can use
+`Android/obb`, and the game can always use its own obb folder. So the loader and the patcher share
+`Android/obb/com.rustltd.h3vr2/condiment` (`loader/bridge.inc`, `patcher/.../Bridge.java`):
+
+| File | Written by | What it is |
+|---|---|---|
+| `status.json` | loader | loader version, when this run started, how far it got (`starting`, `loading`, `mods_loaded`, `running`) and a heartbeat every few seconds: TOOLR tells a start that stopped early from one that ran |
+| `logs/`, `logs/previous/` | loader | `loader.log` and BepInEx's `LogOutput.log`, copied while they change, and the run before's |
+| `config/<path>` | loader | the settings files (`BepInEx/config/*.cfg`, `mods/config.ini`), copied while they change (SETTR) |
+| `safe_mode` | patcher | start once without any mod; the loader removes it |
+| `off.txt` | patcher | files under `files/` to keep out of the game, one per line: moved to `files/condiment_off/` before the mods load, and back once unlisted. Turning a mod off or on needs no game update |
+| `edits/<path>` | patcher | a settings file changed in SETTR, put in place before the mods load |
+
+Nothing there reaches outside `BepInEx/plugins`, `BepInEx/config` and `mods/`. Android keeps each app's owner and
+mode on these files (and apps start with umask 077), so both sides open what they write to the other.
