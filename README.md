@@ -64,8 +64,8 @@ The current version is in `VERSION`.
 1. Download `Condiment_Standalone_CMOD_<version>.apk` from [Releases](../../releases) (built automatically every week).
 2. Install it on the Quest: `adb install Condiment_Standalone_CMOD_<version>.apk`, or with SideQuest.
 3. Close the game, open **Condiment Standalone Patcher** (Library → Unknown sources), tap **Patch game**.
-4. Start the game. The first time, it runs unmodded for a few minutes while Condiment prepares the mods for your
-   game version; when the controllers buzz, restart it. The main menu's version then ends in `_CMOD_<version>`.
+4. Start the game. **The first time, it runs unmodded for a few minutes while Condiment prepares the mods for your
+   game version; when the controllers buzz, restart it. The main menu's version then ends in `_CMOD_<version>`.**
 
 To add more mods later, pick them under **Mods > Browse** in the patcher (from [Condiment-Mods](https://github.com/cyclone018/Condiment-Mods)) or with **Add mods...**, then tap **Update game** (keeps your saves).
 
