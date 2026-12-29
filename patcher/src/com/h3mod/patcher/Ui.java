@@ -112,4 +112,57 @@ final class Ui {
         t.setBackground(g);
         return t;
     }
+
+    // ------------------------------------------------------------ dialogs
+    static android.app.AlertDialog.Builder builder(android.app.Activity a, String title, CharSequence message) {
+        return new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setMessage(message);
+    }
+    /** A question with two answers; ok runs on the first. */
+    static void confirm(android.app.Activity a, String title, CharSequence message, String okText, Runnable ok) {
+        builder(a, title, message).setPositiveButton(okText, (d, w) -> ok.run()).setNegativeButton("Cancel", null).show();
+    }
+    /** Just a message. */
+    static void tell(android.app.Activity a, String title, CharSequence message) {
+        builder(a, title, message).setPositiveButton("OK", null).show();
+    }
+    /** A warning with a box to tick (e.g. "Don't warn me again"); ok gets whether it was ticked. */
+    static void confirmWithBox(android.app.Activity a, String title, CharSequence message, String box, String okText,
+                               java.util.function.Consumer<Boolean> ok) {
+        android.widget.CheckBox cb = new android.widget.CheckBox(a);
+        cb.setText(box); cb.setTextColor(TEXT);
+        LinearLayout l = new LinearLayout(a); l.setPadding(dp(a, 20), dp(a, 4), dp(a, 20), 0); l.addView(cb);
+        builder(a, title, message).setView(l).setPositiveButton(okText, (d, w) -> ok.accept(cb.isChecked())).setNegativeButton("Cancel", null).show();
+    }
+    /** A line of text to type. */
+    static void prompt(android.app.Activity a, String title, CharSequence message, String hint, String start, String okText,
+                       java.util.function.Consumer<String> ok) {
+        android.widget.EditText e = new android.widget.EditText(a);
+        e.setHint(hint); e.setSingleLine(true); e.setText(start); e.setTextColor(TEXT); e.setHintTextColor(DIM);
+        LinearLayout l = new LinearLayout(a); l.setPadding(dp(a, 20), dp(a, 4), dp(a, 20), 0);
+        l.addView(e, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        builder(a, title, message).setView(l).setPositiveButton(okText, (d, w) -> ok.accept(e.getText().toString().trim())).setNegativeButton("Cancel", null).show();
+    }
+    /** Pick one of several. */
+    static void pick(android.app.Activity a, String title, String[] items, java.util.function.IntConsumer ok) {
+        new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title)
+                .setItems(items, (d, w) -> ok.accept(w)).setNegativeButton("Cancel", null).show();
+    }
+
+    /** A dark text field for the mods page. */
+    static android.widget.EditText field(Context c, String hint) {
+        android.widget.EditText e = new android.widget.EditText(c);
+        e.setHint(hint); e.setSingleLine(true); e.setTextSize(16); e.setTextColor(TEXT); e.setHintTextColor(DIM);
+        GradientDrawable g = new GradientDrawable(); g.setColor(Color.rgb(16, 26, 42)); g.setCornerRadius(dp(c, 4)); g.setStroke(dp(c, 1), Color.rgb(44, 58, 80));
+        e.setBackground(g); e.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
+        return e;
+    }
+
+    /** Runs a callback with the new text whenever a field changes (a named class: d8 refuses this javac's anonymous ones). */
+    static final class Changed implements android.text.TextWatcher {
+        final java.util.function.Consumer<String> f;
+        Changed(java.util.function.Consumer<String> f) { this.f = f; }
+        public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
+        public void onTextChanged(CharSequence s, int st, int b, int c) { }
+        public void afterTextChanged(android.text.Editable e) { f.accept(e.toString()); }
+    }
 }

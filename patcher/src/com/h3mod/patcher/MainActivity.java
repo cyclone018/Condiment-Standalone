@@ -29,17 +29,13 @@ public class MainActivity extends Activity {
     static final String GAME = "com.rustltd.h3vr2";
     static MainActivity current;
 
-    TextView status, log, onlineChip, gameChip, versionTag; Button addMods, tabInstalled, tabBrowse; LinearLayout modList;
-    Ui.Tile patch, launch, updateSelf, modsTile, logTile, helpTile;
-    android.widget.FrameLayout pages; android.view.View home, modsPage, logPage, backButton;
+    TextView status, log, onlineChip, gameChip, versionTag;
+    Ui.Tile patch, launch, updateSelf, modsTile, logTile, helpTile, toolsTile, settingsTile;
+    android.widget.FrameLayout pages; android.view.View home, modsPage, logPage, toolsPage, settingsPage, backButton;
+    ModsUi mods; ToolsUi tools; SettingsUi settings;
     volatile Boolean online;                           // did the start-up check reach GitHub (null: not known yet)
     volatile Updater.Release patcherUpdate;            // a newer patcher on GitHub, if the start-up check found one
     static final String BADGE = " \u25CF";             // the update badge
-    boolean browsing;                                  // Mods tab: false = Installed, true = Browse
-    java.util.List<ModRepo.Mod> repoMods;              // the Condiment-Mods list, once loaded
-    final java.util.Map<String, String> repoState = new java.util.HashMap<>();   // file -> "installed" / "update"
-    String repoNote = "";                              // loading / error line for Browse
-    volatile boolean repoBusy;
     static final int PICK_MODS = 7;
     final Handler ui = new Handler(Looper.getMainLooper());
     volatile boolean busy; boolean waitingForUninstall;
@@ -102,7 +98,7 @@ public class MainActivity extends Activity {
         homeL.setPadding(Ui.dp(this, 36), Ui.dp(this, 26), Ui.dp(this, 36), Ui.dp(this, 16));
         patch = new Ui.Tile(this, "PATCHR", Ui.MUSTARD); patch.setOnClickListener(v -> onPatch());
         launch = new Ui.Tile(this, "LAUNCHR", Ui.RELISH); launch.setText("Start the game");
-        launch.setOnClickListener(v -> { Intent i = getPackageManager().getLaunchIntentForPackage(GAME); if (i != null) startActivity(i); });
+        launch.setOnClickListener(v -> startGame());
         modsTile = new Ui.Tile(this, "MODR", Ui.KETCHUP); modsTile.setOnClickListener(v -> showPage(modsPage));
         updateSelf = new Ui.Tile(this, "UPDATR", Ui.BLUE); updateSelf.setOnClickListener(v -> onUpdateSelf());
         logTile = new Ui.Tile(this, "LOGR", Ui.STEEL); logTile.setText("What the patcher did"); logTile.setOnClickListener(v -> showPage(logPage));
@@ -111,7 +107,9 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/cyclone018/Condiment-Standalone/blob/main/docs/INSTALL.md"))); }
             catch (Exception e) { say("Couldn't open the browser: " + e.getMessage()); }
         });
-        Ui.Tile[][] grid = {{patch, launch, modsTile}, {updateSelf, logTile, helpTile}};
+        toolsTile = new Ui.Tile(this, "TOOLR", Ui.STEEL); toolsTile.setOnClickListener(v -> showPage(toolsPage));
+        settingsTile = new Ui.Tile(this, "SETTR", Ui.RELISH); settingsTile.setOnClickListener(v -> showPage(settingsPage));
+        Ui.Tile[][] grid = {{patch, launch, modsTile, settingsTile}, {updateSelf, toolsTile, logTile, helpTile}};
         for (Ui.Tile[] rowTiles : grid) {
             LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
             for (Ui.Tile t : rowTiles) {
@@ -127,28 +125,10 @@ public class MainActivity extends Activity {
         ScrollView homeScroll = new ScrollView(this); homeScroll.addView(homeL);
         home = homeScroll;
 
-        // mods: Installed / Browse / Add
-        LinearLayout modsL = new LinearLayout(this); modsL.setOrientation(LinearLayout.VERTICAL);
-        modsL.setPadding(Ui.dp(this, 28), Ui.dp(this, 18), Ui.dp(this, 28), Ui.dp(this, 12));
-        LinearLayout modsHead = new LinearLayout(this); modsHead.setOrientation(LinearLayout.HORIZONTAL);
-        modsHead.setGravity(Gravity.CENTER_VERTICAL);
-        TextView mh = text("MODR", 30, Color.WHITE); mh.setTypeface(Ui.heavy()); mh.setPadding(0, 0, Ui.dp(this, 24), 0);
-        tabInstalled = Ui.flat(this, "Installed", Ui.STEEL);
-        tabInstalled.setOnClickListener(v -> { browsing = false; refresh(); });
-        tabBrowse = Ui.flat(this, "Browse", Ui.STEEL);
-        tabBrowse.setOnClickListener(v -> { browsing = true; if (repoMods == null) loadRepo(false); else updateRepoState(); refresh(); });
-        addMods = Ui.flat(this, "Add mods...", Ui.KETCHUP);
-        addMods.setOnClickListener(v -> pickMods());
-        modsHead.addView(mh);
-        for (Button b2 : new Button[] {tabInstalled, tabBrowse, addMods}) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = Ui.dp(this, 10); modsHead.addView(b2, lp);
-        }
-        modsL.addView(modsHead);
-        modList = new LinearLayout(this); modList.setOrientation(LinearLayout.VERTICAL); modList.setPadding(0, Ui.dp(this, 14), 0, 0);
-        ScrollView ms = new ScrollView(this); ms.addView(modList);
-        modsL.addView(ms, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
-        modsPage = modsL;
+        // mods, tools, settings
+        mods = new ModsUi(this); modsPage = mods.view;
+        tools = new ToolsUi(this); toolsPage = tools.view;
+        settings = new SettingsUi(this); settingsPage = settings.view;
 
         // log
         LinearLayout logL = new LinearLayout(this); logL.setOrientation(LinearLayout.VERTICAL);
@@ -162,7 +142,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this); sv.addView(logL);
         logPage = sv;
 
-        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage}) pages.addView(pg);
+        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage, toolsPage, settingsPage}) pages.addView(pg);
         showPage(home);
         setContentView(root);
         try (InputStream in = getAssets().open("payload.zip")) { payloadVersion = Patcher.payloadVersion(in); }
@@ -174,7 +154,13 @@ public class MainActivity extends Activity {
             buildOnly = getIntent().getBooleanExtra("build_only", false);
             String snap = getIntent().getStringExtra("snapshot");   // home / mods / log: saves the window as a PNG
             if (snap != null) ui.postDelayed(() -> {
-                showPage("mods".equals(snap) ? modsPage : "log".equals(snap) ? logPage : home);
+                showPage(snap.startsWith("mods") ? modsPage : "log".equals(snap) ? logPage : "tools".equals(snap) ? toolsPage : "settings".equals(snap) ? settingsPage : home);
+                if (snap.equals("mods-browse")) mods.setTab(ModsUi.BROWSE);
+                if (snap.equals("mods-retubed")) mods.setTab(ModsUi.RETUBED);
+                String page = getIntent().getStringExtra("snapshot_mod");   // a mod's page, by list:id
+                if (page != null) ui.postDelayed(() -> { ModRepo.Mod m = mods.find(page); if (m != null) { mods.open = m; mods.show(); } }, 3000);
+                String cfg = getIntent().getStringExtra("snapshot_settings");
+                if (cfg != null) settings.open(cfg);
                 ui.postDelayed(() -> {
                     try {
                         View v = getWindow().getDecorView();
@@ -184,7 +170,7 @@ public class MainActivity extends Activity {
                         try (OutputStream o = new FileOutputStream(f)) { bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); }
                         say("snapshot: " + f);
                     } catch (Exception e) { say("snapshot: " + e); }
-                }, 800);
+                }, getIntent().getIntExtra("snapshot_wait", 800));
             }, 4000);
             String other = getIntent().getStringExtra("check_package");
             if (other != null) {
@@ -213,11 +199,24 @@ public class MainActivity extends Activity {
         if (vault.exists() && gameInfo() == null) { built = vault; say("A modded game is ready to install. Tap PATCHR (Install modded game)."); }
     }
     void showPage(android.view.View page) {
-        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage}) pg.setVisibility(pg == page ? View.VISIBLE : View.GONE);
+        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage, toolsPage, settingsPage}) pg.setVisibility(pg == page ? View.VISIBLE : View.GONE);
+        if (page == toolsPage) tools.show();
+        if (page == settingsPage) { settings.path = null; settings.show(); }
+        if (page == modsPage) mods.show();
         backButton.setAlpha(page == home ? 0.35f : 1f);
         if (page == logPage) ui.post(() -> ((ScrollView) logPage).fullScroll(View.FOCUS_DOWN));
     }
-    @Override public void onBackPressed() { if (home.getVisibility() != View.VISIBLE) showPage(home); else super.onBackPressed(); }
+    @Override public void onBackPressed() {
+        if (modsPage.getVisibility() == View.VISIBLE && mods.back()) return;
+        if (toolsPage.getVisibility() == View.VISIBLE && tools.back()) return;
+        if (settingsPage.getVisibility() == View.VISIBLE && settings.back()) return;
+        if (home.getVisibility() != View.VISIBLE) showPage(home); else super.onBackPressed();
+    }
+    /** Starts the game. */
+    void startGame() {
+        Intent i = getPackageManager().getLaunchIntentForPackage(GAME);
+        if (i != null) startActivity(i); else say("The game isn't installed.");
+    }
     /** On start: is there a newer patcher, and do mods from the list have updates (downloaded right away)? */
     void startupChecks() {
         new Thread(() -> {
@@ -229,7 +228,7 @@ public class MainActivity extends Activity {
             } catch (IOException e) { online = false; android.util.Log.w("H3Patcher", "Update check: " + e); }
             ui.post(this::refresh);
         }, "update-check").start();
-        if (!ModRepo.records(this).isEmpty()) loadRepo(true);
+        if (!ModRepo.records(this).isEmpty()) mods.load(true);
     }
     boolean autoPatch, buildOnly;
     /** Moves Android/obb/<game>/h3probe.tmp to the keep folder and back, the way the real content is moved. */
@@ -258,145 +257,18 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != PICK_MODS || res != RESULT_OK || data == null) return;
+        if (res != RESULT_OK || data == null) return;
+        if (data.getData() != null && tools.onResult(req, data.getData())) return;
+        if (req != PICK_MODS) return;
         final java.util.List<Uri> uris = new java.util.ArrayList<>();
         if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
         else if (data.getData() != null) uris.add(data.getData());
         new Thread(() -> {
             for (Uri u : uris) say(UserMods.add(this, u));
+            UserMods.syncOff(this);
             say("Tap PATCHR (Update game) to put them in the game (keeps your saves).");
             ui.post(this::refresh);
         }, "add-mods").start();
-    }
-    /** A row of the mods page: a dark card with the mod on the left and its button on the right. */
-    LinearLayout card() {
-        LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(Color.rgb(24, 34, 50)); g.setCornerRadius(Ui.dp(this, 6)); g.setStroke(Ui.dp(this, 1), Color.rgb(44, 58, 80));
-        r.setBackground(g);
-        r.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(this, 10); r.setLayoutParams(lp);
-        return r;
-    }
-    void showMods() {
-        modList.removeAllViews();
-        int waiting = ModRepo.pending(this), listed = 0;
-        synchronized (repoState) { for (String v : repoState.values()) if ("update".equals(v)) listed++; }
-        tabInstalled.setText(waiting > 0 ? "Installed" + BADGE + waiting : "Installed");
-        tabBrowse.setText(listed > 0 ? "Browse" + BADGE + listed : "Browse");
-        tabInstalled.setBackground(Ui.plate(this, browsing ? Ui.STEEL : Ui.BLUE, 4));
-        tabBrowse.setBackground(Ui.plate(this, browsing ? Ui.BLUE : Ui.STEEL, 4));
-        if (browsing) { showBrowse(); return; }
-        java.util.List<File> mods = UserMods.list(this);
-        if (mods.isEmpty()) {
-            modList.addView(text("None yet. Add BepInEx plugins (.dll), native mods (.so) or mod zips, e.g. from Downloads.", 15, Color.rgb(150, 155, 165)));
-            return;
-        }
-        java.util.Map<String, ModRepo.Record> recs = ModRepo.records(this);
-        for (File f : mods) {
-            LinearLayout r = card();
-            ModRepo.Record rec = recs.get(f.getName());
-            String ver = rec == null ? "" : "  " + rec.version;
-            String badge = rec != null && rec.pending ? (rec.from.isEmpty() ? BADGE + " new, not in the game yet" : BADGE + " updated from " + rec.from + ", not in the game yet") : "";
-            TextView t = text(f.getName() + ver + "   (" + UserMods.kind(f.getName()) + ", " + Math.max(1, f.length() / 1024) + " KB)" + badge, 16,
-                    badge.isEmpty() ? Color.rgb(220, 225, 235) : Color.rgb(255, 200, 90));
-            Button rm = Ui.flat(this, "Remove", Ui.STEEL);
-            rm.setOnClickListener(v -> {
-                if (busy) return;
-                if (f.delete()) say("Removed " + f.getName() + ". Tap PATCHR (Update game) to take it out of the game.");
-                refresh();
-            });
-            r.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            r.addView(rm);
-            modList.addView(r);
-        }
-    }
-    // ------------------------------------------------------- Mods > Browse
-    void loadRepo(boolean auto) {
-        if (repoBusy) return;
-        repoBusy = true; repoNote = "Loading the mod list...";
-        new Thread(() -> {
-            try {
-                java.util.List<ModRepo.Mod> l = ModRepo.fetch();
-                repoMods = l; repoNote = "";
-                android.util.Log.i("H3Patcher", "Mod list: " + l.size() + " mod(s) from " + ModRepo.BASE);
-                if (auto) autoUpdateMods(l);
-                updateRepoStateNow();
-            } catch (IOException e) {
-                repoNote = "Couldn't load the mod list (" + e.getMessage() + "). Is the headset online?";
-                android.util.Log.w("H3Patcher", "Mod list: " + e);
-            }
-            repoBusy = false;
-            ui.post(this::refresh);
-        }, "mod-list").start();
-    }
-    /** Mods installed from the list that have a new version there: download them (the next game update puts them in). */
-    void autoUpdateMods(java.util.List<ModRepo.Mod> l) {
-        if (busy) return;   // a game build is reading the mod folder
-        java.util.Map<String, ModRepo.Record> recs = ModRepo.records(this);
-        String game = installedGameVersion();
-        int n = 0;
-        for (ModRepo.Mod m : l) {
-            ModRepo.Record r = recs.get(m.file);
-            if (!ModRepo.autoUpdate(this, m, r, game)) continue;
-            boolean[] ok = {false};
-            String line = ModRepo.install(this, m, this::say, ok);
-            if (ok[0]) { n++; say("Updated " + m.name + " " + r.version + " -> " + m.version); } else say(line);
-        }
-        if (n > 0) say(n + " mod update(s) downloaded. Tap PATCHR (Update game) to put them in the game (keeps your saves).");
-    }
-    /** Which listed mods are already in the mod folder (hashes the files, so off the UI thread). */
-    void updateRepoState() { new Thread(() -> { updateRepoStateNow(); ui.post(this::refresh); }, "mod-state").start(); }
-    void updateRepoStateNow() {
-        java.util.List<ModRepo.Mod> l = repoMods;
-        if (l == null) return;
-        java.util.Map<String, String> m = new java.util.HashMap<>();
-        for (ModRepo.Mod x : l) { String st = ModRepo.state(this, x); if (st != null) m.put(x.file, st); }
-        synchronized (repoState) { repoState.clear(); repoState.putAll(m); }
-    }
-    void showBrowse() {
-        LinearLayout top = new LinearLayout(this); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-        String head = repoNote.isEmpty() ? (repoMods == null ? "" : repoMods.size() + " mod(s) from " + ModRepo.PAGE) : repoNote;
-        top.addView(text(head, 15, Color.rgb(150, 155, 165)), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        Button again = Ui.flat(this, "Refresh", Ui.STEEL); Ui.enable(again, !repoBusy);
-        again.setOnClickListener(v -> { loadRepo(true); refresh(); });
-        top.addView(again);
-        modList.addView(top);
-        if (repoMods == null) return;
-        if (repoMods.isEmpty()) { modList.addView(text("No mods listed yet.", 15, Color.rgb(150, 155, 165))); return; }
-        for (ModRepo.Mod m : repoMods) {
-            LinearLayout r = card();
-            LinearLayout info = new LinearLayout(this); info.setOrientation(LinearLayout.VERTICAL);
-            TextView name = text(m.name + "  " + m.version, 17, Color.WHITE); name.setTypeface(Typeface.DEFAULT_BOLD);
-            info.addView(name);
-            info.addView(text("by " + m.author + "  ·  " + UserMods.kind(m.file) + ", " + ModRepo.kb(m.size), 14, Color.rgb(150, 155, 165)));
-            if (!m.description.isEmpty()) info.addView(text(m.description, 15, Color.rgb(220, 225, 235)));
-            if (!m.game.isEmpty() && !m.game.equals(installedGameVersion()))
-                info.addView(text("Made for game version " + m.game + "; it may not work with this one.", 14, Color.rgb(230, 190, 110)));
-            r.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            String st; synchronized (repoState) { st = repoState.get(m.file); }
-            ModRepo.Record rec = ModRepo.records(this).get(m.file);
-            if (rec != null && "update".equals(st)) info.addView(text("You have " + rec.version + BADGE + " update to " + m.version, 14, Color.rgb(255, 200, 90)));
-            Button b = Ui.flat(this, "", Ui.RELISH);
-            b.setText("installed".equals(st) ? "Installed" : "update".equals(st) ? "Update" + BADGE : "Install");
-            Ui.enable(b, !busy && !repoBusy && !"installed".equals(st));
-            b.setOnClickListener(v -> installFromRepo(m));
-            r.addView(b);
-            modList.addView(r);
-        }
-    }
-    void installFromRepo(ModRepo.Mod m) {
-        if (busy || repoBusy) return;
-        repoBusy = true; refresh();
-        new Thread(() -> {
-            boolean[] ok = {false};
-            say(ModRepo.install(this, m, this::say, ok));
-            updateRepoStateNow();
-            say("Tap PATCHR (" + patch.sub.getText() + ") to put it in the game (keeps your saves once the game is modded).");
-            repoBusy = false;
-            ui.post(this::refresh);
-        }, "mod-download").start();
     }
     String installedGameVersion() { PackageInfo p = gameInfo(); return p == null ? "" : p.versionName; }
 
@@ -433,8 +305,7 @@ public class MainActivity extends Activity {
         return false;
     }
     void refresh() {
-        showMods();
-        Ui.enable(addMods, !busy);
+        if (modsPage.getVisibility() == View.VISIBLE) mods.show();
         Updater.Release up = patcherUpdate;
         if (up != null) { updateSelf.setText("Patcher " + up.version + " is out" + BADGE); updateSelf.setEnabled(!busy); }
         else { updateSelf.setText(online == null ? "Checking for updates..." : online ? "Patcher is up to date" : "Offline"); updateSelf.setEnabled(false); }
@@ -444,6 +315,10 @@ public class MainActivity extends Activity {
         onlineChip.setTextColor(on == null ? Ui.DIM : on ? Ui.GOOD : Ui.WARN);
         int waitingMods = ModRepo.pending(this), listed = UserMods.list(this).size();
         modsTile.setText(listed + (listed == 1 ? " mod" : " mods") + (waitingMods > 0 ? "  " + BADGE + " " + waitingMods + " new" : "") + "  \u00B7  browse & add");
+        Bridge.Status bs = Bridge.status();
+        toolsTile.setText(bs == null ? "Safe mode, logs, backups" : bs.running() ? "Game running" : bs.diedStarting() ? "Last start stopped early" + BADGE : "Safe mode, logs, backups");
+        int cfgs = Bridge.settings().size();
+        settingsTile.setText(cfgs == 0 ? "Mod settings" : cfgs + " settings files");
         PackageInfo p = gameInfo();
         gameChip.setText(p == null ? "No game" : (signedByUs(p) ? "Modded " : "Store ") + p.versionName);
         gameChip.setTextColor(p == null ? Ui.WARN : signedByUs(p) ? Ui.ACCENT : Ui.TEXT);
@@ -516,6 +391,10 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ patch
     void onPatch() {
         if (busy) return;
+        if (gameInfo() != null) mods.beforePatch(this::patchNow); else patchNow();
+    }
+    void patchNow() {
+        if (busy) return;
         PackageInfo p = gameInfo();
         if (p == null && built != null) { install(); return; }
         if (p == null) return;
@@ -524,7 +403,7 @@ public class MainActivity extends Activity {
             if (refused != null) { say(refused); refresh(); return; }
         }
         if (!getPackageManager().canRequestPackageInstalls()) { askInstallPermission(); return; }
-        busy = true; patch.setEnabled(false); Ui.enable(addMods, false); log.setText(""); showPage(logPage);
+        busy = true; patch.setEnabled(false); log.setText(""); showPage(logPage);
         final File src = new File(p.applicationInfo.sourceDir);
         final boolean ours = signedByUs(p);
         new Thread(() -> {
@@ -664,6 +543,7 @@ public class MainActivity extends Activity {
         if (status == PackageInstaller.STATUS_SUCCESS) {
             say("Installed!");
             ModRepo.markApplied(this);
+            UserMods.syncOff(this);
             restoreContent();
             say("First start: the mods unpack, then the game runs unmodded for a few minutes while Condiment prepares");
             say("the mods for this game version. When the controllers buzz, restart the game: the mods are loaded from then on.");

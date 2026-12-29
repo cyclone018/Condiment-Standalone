@@ -14,80 +14,162 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** The mod list in the public Condiment-Mods repo (Mods > Browse). Its index.json is built by that repo's
- *  GitHub Action: every entry has the file's path, size and SHA-256, and a download is kept only if it matches. */
+/** Mod lists (Mods > Browse, RETUBED, and the player's own repositories). Every entry has its file's size and SHA-256,
+ *  and a download is kept only if it matches.
+ *
+ *  Condiment format (Condiment-Mods' index.json, built by its GitHub Action, and the player's own repositories):
+ *    {"mods": [{"id", "name", "author", "version", "description", "game", "file", "path", "size", "sha256",
+ *               "needs": [ids], "conflicts": [ids], "changes", "tags": [], "icon": "mods/<id>/icon.png", "home"}]}
+ *    A needed or conflicting id is in the same list, or "<list>:<id>" for another (condiment:tubekit).
+ *  RETUBED format (RETUBED-Mods' index.json): {"format": 1, "mods": [{"id", "kind", "name", "author", "description",
+ *    "home", "license", "picture", "tags", "versions": [{"version", "url", "file", "size", "sha256", "dependencies"}]}]}.
+ *    These are PC mods: on Quest they need the RETUBED Compat Layer, and TubeKit means Condiment's build of it. */
 final class ModRepo {
     static final String BASE = "https://raw.githubusercontent.com/cyclone018/Condiment-Mods/main/";
     static final String PAGE = "https://github.com/cyclone018/Condiment-Mods";
-    static final long MAX_SIZE = 100L * 1024 * 1024;
+    static final long MAX_SIZE = 300L * 1024 * 1024;
     static final Pattern PATH = Pattern.compile("^mods/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$");
+    static final Pattern FILE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$");
+    static final Pattern ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
     static final Pattern HEX = Pattern.compile("^[0-9a-f]{64}$");
+    static final String COMPAT = "condiment:retubed-compat", TUBEKIT = "condiment:tubekit";
 
     static final class Mod {
-        String id, name, author, version, description, game, file, path, sha256;
+        Sources.Source source;
+        String id, name, author, version, description, game = "", file, local, url, sha256;
+        String changes = "", icon = "", picture = "", home = "", license = "";
+        String blocked;                                // why it can't be installed here, or null
+        boolean untested;                              // a PC mod, not tried on Quest
+        List<String> needs = new ArrayList<>(), conflicts = new ArrayList<>(), tags = new ArrayList<>();
         long size;
+        String key() { return source.id + ":" + id; }
     }
 
-    /** Downloads and checks index.json. Entries that don't look right are left out. */
-    static List<Mod> fetch() throws IOException {
+    /** Downloads and checks a list's index.json. Entries that don't look right are left out. */
+    static List<Mod> fetch(Sources.Source s) throws IOException {
         String text;
-        try (InputStream in = open(BASE + "index.json")) {
-            ByteArrayOutputStream o = new ByteArrayOutputStream();
-            byte[] b = new byte[1 << 14];
-            for (int r, total = 0; (r = in.read(b)) > 0; ) {
-                if ((total += r) > 4 * 1024 * 1024) throw new IOException("index.json is too big");
-                o.write(b, 0, r);
-            }
-            text = o.toString("UTF-8");
-        }
-        List<Mod> mods = new ArrayList<>();
+        try (InputStream in = open(s.index())) { text = Updater.read(in, 4 * 1024 * 1024); }
         try {
-            JSONArray a = new JSONObject(text).getJSONArray("mods");
+            JSONObject root = new JSONObject(text);
+            JSONArray a = root.getJSONArray("mods");
+            boolean retubed = a.length() > 0 && a.getJSONObject(0).has("versions");
+            List<Mod> mods = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
-                JSONObject j = a.getJSONObject(i);
-                Mod m = new Mod();
-                m.id = j.optString("id"); m.name = j.optString("name", m.id); m.author = j.optString("author");
-                m.version = j.optString("version"); m.description = j.optString("description");
-                m.game = j.optString("game", ""); m.file = j.optString("file"); m.path = j.optString("path");
-                m.sha256 = j.optString("sha256").toLowerCase(Locale.ROOT); m.size = j.optLong("size", -1);
-                boolean ok = PATH.matcher(m.path).matches() && !m.path.contains("..")
-                        && m.path.endsWith("/" + m.file) && UserMods.kind(m.file) != null
-                        && HEX.matcher(m.sha256).matches() && m.size > 0 && m.size <= MAX_SIZE;
-                if (ok) mods.add(m);
+                try {
+                    Mod m = retubed ? retubedEntry(s, a.getJSONObject(i)) : condimentEntry(s, a.getJSONObject(i));
+                    if (m != null) mods.add(m);
+                } catch (Exception ignored) { }
             }
+            return mods;
         } catch (org.json.JSONException e) { throw new IOException("index.json isn't readable: " + e.getMessage()); }
-        return mods;
     }
 
-    /** Downloads a mod into the mod folder, the same place "Add mods..." puts files, and records its version.
-     *  Returns a line for the log; ok[0] says whether it worked. */
+    static List<String> strings(JSONArray a) {
+        List<String> l = new ArrayList<>();
+        if (a != null) for (int i = 0; i < a.length(); i++) { String x = a.optString(i, ""); if (!x.isEmpty() && x.length() < 200) l.add(x); }
+        return l;
+    }
+    static String qualify(Sources.Source s, String id) { return id.contains(":") ? id : s.id + ":" + id; }
+    static String https(String u) { return u != null && u.startsWith("https://") && u.length() < 600 ? u : ""; }
+
+    static Mod condimentEntry(Sources.Source s, JSONObject j) {
+        Mod m = new Mod();
+        m.source = s;
+        m.id = j.optString("id"); m.name = j.optString("name", m.id); m.author = j.optString("author");
+        m.version = j.optString("version"); m.description = j.optString("description");
+        m.game = j.optString("game", ""); m.file = j.optString("file"); m.local = m.file;
+        String path = j.optString("path");
+        m.sha256 = j.optString("sha256").toLowerCase(Locale.ROOT); m.size = j.optLong("size", -1);
+        m.changes = j.optString("changes", ""); m.home = https(j.optString("home", ""));
+        m.license = j.optString("license", "");
+        for (String n : strings(j.optJSONArray("needs"))) m.needs.add(qualify(s, n));
+        for (String n : strings(j.optJSONArray("conflicts"))) m.conflicts.add(qualify(s, n));
+        m.tags = strings(j.optJSONArray("tags"));
+        String icon = j.optString("icon", "");
+        if (PATH.matcher(icon).matches() && !icon.contains("..")) m.icon = s.base + icon;
+        m.url = s.base + path;
+        boolean ok = ID.matcher(m.id).matches() && PATH.matcher(path).matches() && !path.contains("..")
+                && path.endsWith("/" + m.file) && UserMods.kind(m.file) != null
+                && HEX.matcher(m.sha256).matches() && m.size > 0 && m.size <= MAX_SIZE;
+        return ok ? m : null;
+    }
+
+    static Mod retubedEntry(Sources.Source s, JSONObject j) throws org.json.JSONException {
+        if (!"bepinex".equals(j.optString("kind"))) return null;
+        JSONArray vs = j.getJSONArray("versions");
+        if (vs.length() == 0) return null;
+        JSONObject v = vs.getJSONObject(0);
+        Mod m = new Mod();
+        m.source = s;
+        m.id = j.optString("id"); m.name = j.optString("name", m.id); m.author = j.optString("author");
+        m.description = j.optString("description"); m.home = https(j.optString("home")); m.license = j.optString("license");
+        m.picture = https(j.optString("picture")); m.icon = m.picture; m.tags = strings(j.optJSONArray("tags"));
+        m.version = v.optString("version"); m.url = https(v.optString("url")); m.file = v.optString("file");
+        m.sha256 = v.optString("sha256").toLowerCase(Locale.ROOT); m.size = v.optLong("size", -1);
+        m.untested = true;
+        if ("retubed.tubekit".equals(m.id)) return null;   // TubeKit comes from the Condiment list (its Quest build)
+        if ("lionmanofgod.coop".equals(m.id)) m.blocked = "On Quest, install RETUBED Co-op (Quest port) from the Condiment list instead.";
+        // RETUBED's zips carry their version (Author-Name-1.0.0.zip): the copy here doesn't, so a new version replaces it
+        String stem = m.file.replaceAll("(?i)\\.zip$", "");
+        if (stem.endsWith("-" + m.version)) stem = stem.substring(0, stem.length() - m.version.length() - 1);
+        m.local = m.file.toLowerCase(Locale.ROOT).endsWith(".zip") ? stem + ".zip" : m.file;
+        m.needs.add(COMPAT);
+        JSONArray deps = v.optJSONArray("dependencies");
+        if (deps != null) for (int i = 0; i < deps.length(); i++) {
+            String d = deps.getJSONObject(i).optString("id");
+            if (d.isEmpty()) continue;
+            m.needs.add("retubed.tubekit".equals(d) ? TUBEKIT : s.id + ":" + d);
+        }
+        boolean ok = ID.matcher(m.id).matches() && !m.url.isEmpty() && FILE.matcher(m.local).matches()
+                && UserMods.kind(m.local) != null && HEX.matcher(m.sha256).matches() && m.size > 0 && m.size <= MAX_SIZE;
+        return ok ? m : null;
+    }
+
+    /** Downloads a mod into the mod folder, the same place "Add mods..." puts files, and records where it came from.
+     *  An older copy of the same mod saved under another name is removed. Returns a line for the log; ok[0] says
+     *  whether it worked. */
     static String install(Context c, Mod m, UserMods.Log progress, boolean[] ok) {
-        Record before = records(c).get(m.file);
+        Record before = null; String beforeFile = null;
+        for (java.util.Map.Entry<String, Record> e : records(c).entrySet())
+            if (e.getValue().matches(m)) { before = e.getValue(); beforeFile = e.getKey(); }
         progress.line("Downloading " + m.name + " " + m.version + " (" + kb(m.size) + ")...");
         String line;
-        try (InputStream in = open(BASE + m.path)) { line = UserMods.save(c, m.file, in, m.size, m.sha256); }
+        try (InputStream in = open(m.url)) { line = UserMods.save(c, m.local, in, m.size, m.sha256); }
         catch (IOException e) { line = "Couldn't download " + m.name + ": " + e.getMessage(); }
-        ok[0] = new File(UserMods.dir(c), m.file).isFile() && m.sha256.equals(sha256(new File(UserMods.dir(c), m.file)));
+        File f = new File(UserMods.dir(c), m.local);
+        ok[0] = f.isFile() && m.sha256.equals(sha256(f));
         if (ok[0]) {
+            if (beforeFile != null && !beforeFile.equalsIgnoreCase(m.local)) new File(UserMods.dir(c), beforeFile).delete();
             Record r = new Record();
-            r.id = m.id; r.version = m.version; r.sha256 = m.sha256;
+            r.id = m.id; r.source = m.source.id; r.version = m.version; r.sha256 = m.sha256; r.name = m.name;
             r.from = before != null && !before.version.equals(m.version) ? before.version : before != null ? before.from : "";
             r.pending = true;
-            put(c, m.file, r);
+            put(c, m.local, r);
         }
         return line;
     }
 
-    /** "installed", "update" (a different file of that name is in the mod folder) or null (not there). */
+    /** "installed", "update" (another version of it is in the mod folder) or null (not there). */
     static String state(Context c, Mod m) {
-        File f = new File(UserMods.dir(c), m.file);
-        if (!f.isFile()) return null;
-        return f.length() == m.size && m.sha256.equals(sha256(f)) ? "installed" : "update";
+        File f = new File(UserMods.dir(c), m.local);
+        if (f.isFile() && f.length() == m.size && m.sha256.equals(sha256(f))) return "installed";
+        if (f.isFile()) return "update";
+        for (Record r : records(c).values()) if (r.matches(m)) return "update";
+        return null;
+    }
+    /** The local file of an installed mod from a list, or null. */
+    static String installedFile(Context c, String key) {
+        for (java.util.Map.Entry<String, Record> e : records(c).entrySet()) if (e.getValue().key().equals(key)) return e.getKey();
+        return null;
     }
 
     // ------------------------------------------------ installed versions (files/repo_mods.json)
-    /** A mod file that came from the list: which mod and version, and whether it's waiting for the next game update. */
-    static final class Record { String id, version, sha256, from = ""; boolean pending; }
+    /** A mod file that came from a list: which list, mod and version, and whether it's waiting for the next game update. */
+    static final class Record {
+        String id, source = Sources.CONDIMENT, version, sha256, name = "", from = ""; boolean pending;
+        String key() { return source + ":" + id; }
+        boolean matches(Mod m) { return id.equals(m.id) && source.equals(m.source.id); }
+    }
 
     static File recordsFile(Context c) { return new File(c.getFilesDir(), "repo_mods.json"); }
 
@@ -102,8 +184,8 @@ final class ModRepo {
                 String file = it.next(); JSONObject o = j.getJSONObject(file);
                 if (!new File(UserMods.dir(c), file).isFile()) continue;
                 Record r = new Record();
-                r.id = o.optString("id"); r.version = o.optString("version"); r.sha256 = o.optString("sha256");
-                r.from = o.optString("from"); r.pending = o.optBoolean("pending");
+                r.id = o.optString("id"); r.source = o.optString("source", Sources.CONDIMENT); r.version = o.optString("version");
+                r.sha256 = o.optString("sha256"); r.name = o.optString("name"); r.from = o.optString("from"); r.pending = o.optBoolean("pending");
                 m.put(file, r);
             }
         } catch (Exception ignored) { }
@@ -114,8 +196,8 @@ final class ModRepo {
             JSONObject j = new JSONObject();
             for (java.util.Map.Entry<String, Record> e : m.entrySet()) {
                 Record r = e.getValue();
-                j.put(e.getKey(), new JSONObject().put("id", r.id).put("version", r.version).put("sha256", r.sha256)
-                        .put("from", r.from).put("pending", r.pending));
+                j.put(e.getKey(), new JSONObject().put("id", r.id).put("source", r.source).put("version", r.version).put("sha256", r.sha256)
+                        .put("name", r.name).put("from", r.from).put("pending", r.pending));
             }
             File tmp = new File(recordsFile(c) + ".part");
             try (OutputStream o = new FileOutputStream(tmp)) { o.write(j.toString(1).getBytes("UTF-8")); }
@@ -131,10 +213,10 @@ final class ModRepo {
     }
     static int pending(Context c) { int n = 0; for (Record r : records(c).values()) if (r.pending) n++; return n; }
 
-    /** Should this listed mod replace what's installed on its own? Only mods that came from the list, when the list
-     *  has a different file for them, and not when it was made for a different game version than the one installed. */
+    /** Should this listed mod replace what's installed on its own? Only mods that came from that list, when it has a
+     *  different file for them, and not when it was made for a different game version than the one installed. */
     static boolean autoUpdate(Context c, Mod m, Record r, String gameVersion) {
-        if (r == null || !r.id.equals(m.id) || r.sha256.equals(m.sha256)) return false;
+        if (r == null || !r.matches(m) || r.sha256.equals(m.sha256) || m.blocked != null) return false;
         if (!m.game.isEmpty() && !gameVersion.isEmpty() && !m.game.equals(gameVersion)) return false;
         return true;
     }
@@ -150,13 +232,25 @@ final class ModRepo {
     static String hex(byte[] d) { StringBuilder s = new StringBuilder(); for (byte x : d) s.append(String.format("%02x", x)); return s.toString(); }
     static String kb(long n) { return n >= 1024 * 1024 ? String.format(Locale.ROOT, "%.1f MB", n / 1048576.0) : Math.max(1, n / 1024) + " KB"; }
 
+    /** An https GET that follows redirects (GitHub release downloads redirect), only ever to https. */
     static InputStream open(String url) throws IOException {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setConnectTimeout(15000); h.setReadTimeout(30000);
-        h.setRequestProperty("User-Agent", "CondimentPatcher");
-        h.setRequestProperty("Cache-Control", "no-cache");
-        int code = h.getResponseCode();
-        if (code != 200) { h.disconnect(); throw new IOException("HTTP " + code); }
-        return h.getInputStream();
+        for (int hop = 0; hop < 6; hop++) {
+            if (!url.startsWith("https://")) throw new IOException("not an https address");
+            HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+            h.setInstanceFollowRedirects(false);
+            h.setConnectTimeout(15000); h.setReadTimeout(30000);
+            h.setRequestProperty("User-Agent", "CondimentPatcher");
+            h.setRequestProperty("Cache-Control", "no-cache");
+            int code = h.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String next = h.getHeaderField("Location"); h.disconnect();
+                if (next == null) throw new IOException("HTTP " + code + " without a Location");
+                url = new URL(new URL(url), next).toString();
+                continue;
+            }
+            if (code != 200) { h.disconnect(); throw new IOException("HTTP " + code); }
+            return h.getInputStream();
+        }
+        throw new IOException("too many redirects");
     }
 }

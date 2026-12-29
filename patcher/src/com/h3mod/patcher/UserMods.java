@@ -198,6 +198,106 @@ final class UserMods {
         }
     }
 
+    // ------------------------------------------------ mods turned off (files/off_mods.json) and mod sets
+    // A mod that's off stays in the mod folder and in the game: the loader keeps its files out (Bridge's off.txt) from
+    // the next start on, so turning one off or on needs no game update.
+
+    /** The files a mod puts in the game, as paths under the game's files/ folder. */
+    static List<String> destinations(File f) {
+        String n = f.getName(), lower = n.toLowerCase(Locale.ROOT);
+        List<String> l = new ArrayList<>();
+        if (lower.endsWith(".dll")) l.add("BepInEx/plugins/" + n);
+        else if (lower.endsWith(".so")) l.add("mods/" + n);
+        else if (lower.endsWith(".zip")) {
+            try { for (String d : entries(f, null).values()) if (!d.startsWith("BepInEx/config/")) l.add(d); }
+            catch (IOException ignored) { }
+        }
+        return l;
+    }
+
+    static File offFile(Context c) { return new File(c.getFilesDir(), "off_mods.json"); }
+    static synchronized Set<String> off(Context c) {
+        Set<String> s = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        try (InputStream in = new FileInputStream(offFile(c))) {
+            org.json.JSONArray a = new org.json.JSONArray(Updater.read(in, 1 << 20));
+            for (int i = 0; i < a.length(); i++) s.add(a.getString(i));
+        } catch (Exception ignored) { }
+        return s;
+    }
+    static synchronized void setOff(Context c, Set<String> names) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (String n : names) a.put(n);
+            try (OutputStream o = new FileOutputStream(offFile(c))) { o.write(a.toString().getBytes("UTF-8")); }
+        } catch (Exception ignored) { }
+    }
+    static boolean isOff(Context c, String name) { return off(c).contains(name); }
+
+    /** Turns one mod off or on, and tells the game (Bridge). Returns a line for the log. */
+    static String turn(Context c, String name, boolean on) {
+        Set<String> s = off(c);
+        if (on) s.remove(name); else s.add(name);
+        setOff(c, s);
+        return syncOff(c) ? (on ? "Turned on " : "Turned off ") + name + ": from the next time the game starts."
+                          : "Couldn't reach the game's folder to tell it; " + name + " is " + (on ? "on" : "off") + " here, and the game hears at the next update.";
+    }
+
+    /** Writes the off list for the loader: every file of every mod that's off and still installed. */
+    static boolean syncOff(Context c) {
+        Set<String> names = off(c);
+        List<String> paths = new ArrayList<>();
+        Set<String> live = new HashSet<>();
+        for (File f : list(c)) {
+            live.add(f.getName().toLowerCase(Locale.ROOT));
+            if (names.contains(f.getName())) paths.addAll(destinations(f));
+        }
+        boolean changed = false;   // forget mods that were removed
+        for (Iterator<String> it = names.iterator(); it.hasNext(); ) if (!live.contains(it.next().toLowerCase(Locale.ROOT))) { it.remove(); changed = true; }
+        if (changed) setOff(c, names);
+        return Bridge.writeOff(paths);
+    }
+
+    static File setsFile(Context c) { return new File(c.getFilesDir(), "mod_sets.json"); }
+    /** set name -> the mods that are on in it */
+    static synchronized Map<String, List<String>> sets(Context c) {
+        Map<String, List<String>> m = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        try (InputStream in = new FileInputStream(setsFile(c))) {
+            org.json.JSONObject j = new org.json.JSONObject(Updater.read(in, 1 << 20));
+            for (Iterator<String> it = j.keys(); it.hasNext(); ) {
+                String k = it.next(); org.json.JSONArray a = j.getJSONArray(k);
+                List<String> l = new ArrayList<>(); for (int i = 0; i < a.length(); i++) l.add(a.getString(i));
+                m.put(k, l);
+            }
+        } catch (Exception ignored) { }
+        return m;
+    }
+    static synchronized void saveSets(Context c, Map<String, List<String>> m) {
+        try {
+            org.json.JSONObject j = new org.json.JSONObject();
+            for (Map.Entry<String, List<String>> e : m.entrySet()) j.put(e.getKey(), new org.json.JSONArray(e.getValue()));
+            try (OutputStream o = new FileOutputStream(setsFile(c))) { o.write(j.toString(1).getBytes("UTF-8")); }
+        } catch (Exception ignored) { }
+    }
+    /** Saves which mods are on now as a set. */
+    static void saveSet(Context c, String name) {
+        Set<String> off = off(c);
+        List<String> on = new ArrayList<>();
+        for (File f : list(c)) if (!off.contains(f.getName())) on.add(f.getName());
+        Map<String, List<String>> m = sets(c); m.put(name, on); saveSets(c, m);
+    }
+    /** Turns on exactly the set's mods (others off). Returns a line for the log. */
+    static String applySet(Context c, String name) {
+        List<String> on = sets(c).get(name);
+        if (on == null) return "No mod set " + name;
+        Set<String> onSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER); onSet.addAll(on);
+        Set<String> off = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (File f : list(c)) if (!onSet.contains(f.getName())) off.add(f.getName());
+        setOff(c, off);
+        boolean told = syncOff(c);
+        return "Mod set " + name + ": " + (list(c).size() - off.size()) + " on, " + off.size() + " off"
+                + (told ? ", from the next time the game starts." : " (couldn't reach the game's folder; it hears at the next update).");
+    }
+
     static void copy(InputStream in, OutputStream out) throws IOException { copy(in, out, new byte[1 << 16]); }
     static void copy(InputStream in, OutputStream out, byte[] b) throws IOException {
         for (int r; (r = in.read(b)) > 0; ) out.write(b, 0, r);

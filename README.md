@@ -20,10 +20,12 @@ Il2CppInterop) and native C++ mods inside the Quest build of the game. Install t
 
 | Tile | What it does |
 |---|---|
-| **PATCHR** | Patches the store game in one tap, or updates / refreshes an already modded game (saves kept) |
+| **PATCHR** | Patches the store game in one tap, or updates / refreshes an already modded game (saves kept). Warns first about mods that need something missing, don't work together, or were made for another game version |
 | **LAUNCHR** | Starts the game |
-| **MODR** | Your mods, the [Condiment-Mods](https://github.com/cyclone018/Condiment-Mods) list (one-tap install, automatic updates) and your own files |
+| **MODR** | Your mods (turn each on or off, save mod sets), the [Condiment-Mods](https://github.com/cyclone018/Condiment-Mods) list, [RETUBED-Mods](https://github.com/TimBuckrue/RETUBED-Mods) (PC mods, untested on Quest) and repositories you add. One-tap install with what a mod needs, automatic updates, search, icons, and a full page per mod |
+| **SETTR** | Your mods' settings files, edited on the headset |
 | **UPDATR** | Updates the patcher itself when a new release is out |
+| **TOOLR** | Start the game once without mods, find the mod that stops it from starting, read or save the logs, back up and restore |
 | **LOGR** | What the patcher is doing, step by step |
 | **HELPR** | Opens the install guide |
 
