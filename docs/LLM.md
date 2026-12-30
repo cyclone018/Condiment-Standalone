@@ -34,8 +34,11 @@
      `UnityX.Clone(obj, parent)` (Condiment helpers), or the `System.Type` overloads with `Il2CppType.Of<T>()`
      plus `.TryCast<T>()`;
    - `go.AddComponent(Il2CppType.Of<T>()).Cast<T>()` to add a component.
-6. **Never `yield return new WaitForSeconds(...)`**: it crashes the game (tested). Wait with
-   `float end = Time.time + s; while (Time.time < end) yield return null;`.
+6. **Pass exact numeric types to wrapper constructors**: `new WaitForSeconds(5f)`, never `new WaitForSeconds(5)`.
+   Every wrapper has a `(IntPtr pointer)` constructor, and in C# 11+ an `int` converts to `IntPtr` (`nint`) in
+   preference to `float`, so `WaitForSeconds(5)` wraps address 5 and crashes the game (tested: SIGSEGV, fault addr
+   0x5). Cast `int` variables: `new WaitForSeconds((float)n)`. With floats, `WaitForSeconds`,
+   `WaitForSecondsRealtime`, `WaitForEndOfFrame` and `WaitForFixedUpdate` all work (tested).
 7. Fields of game objects are **properties** on the wrappers. Harmony `___field` injection doesn't work; read
    `__instance.field`. `AccessTools.Field` on a wrapper finds nothing useful.
 8. Transpilers can't change game code (there's no game IL). Use prefix/postfix/finalizer only.
@@ -152,8 +155,7 @@ public class Runner : MonoBehaviour {
     public Runner(IntPtr ptr) : base(ptr) { }
     void Start() => StartCoroutine(Later().WrapToIl2Cpp());
     IEnumerator Later() {
-        float end = Time.time + 5;
-        while (Time.time < end) yield return null;   // never WaitForSeconds
+        yield return new WaitForSeconds(5f);         // 5f, never 5 (rule 6)
         var go = new GameObject("mymod-spinner");
         DontDestroyOnLoad(go);
         go.AddComponent(Il2CppType.Of<Spinner>()).Cast<Spinner>().Speed = 90;
@@ -271,7 +273,7 @@ BepInEx config also works and is editable in the patcher (SETTR):
 | Symptom | Cause |
 |---|---|
 | "not a generic method definition" | generic Unity method (rule 5) |
-| SIGSEGV right after a coroutine starts | `WaitForSeconds` (rule 6) |
+| SIGSEGV with a tiny fault addr (0x2, 0x5...) | a wrapper constructed from an `int` (rule 6) |
 | `X.Y not found (game changed?)` | wrong name / base class declares it / game updated |
 | `MissingMethodException` / `TypeLoadException` | wrappers from another game build: regenerate |
 | crash right after a patch is called with struct args/returns | rule 9 |

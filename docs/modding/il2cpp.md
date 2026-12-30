@@ -68,8 +68,22 @@ Everything marked **(tested)** was checked on a Quest 3 with game build 20261221
   `Object.FindObjectsOfType(Type)` is missing (use `FindObjectsOfType(type, false)`), and
   `Transform.Rotate(float, float, float)` is missing (use `Rotate(new Vector3(x, y, z))`). A member that's in
   the wrappers is in the game.
-- **`WaitForSeconds` crashes the game.** Yielding `new WaitForSeconds(...)` from a coroutine crashes the game
-  with a native null-pointer fault **(tested)**. Wait on the clock instead (below).
+- **Numbers in wrapper constructors:** see [below](#numbers-in-wrapper-constructors): `new WaitForSeconds(5)`
+  crashes, `new WaitForSeconds(5f)` works.
+
+## Numbers in wrapper constructors
+
+Every wrapper class has a constructor that takes an `IntPtr`: it wraps an existing native object at that address.
+In C# 11 and later (what .NET 8 projects use), `IntPtr` is `nint`, and a C# `int` converts to it implicitly,
+**more readily than to `float`**. So a whole number picks the wrong constructor:
+
+```csharp
+new WaitForSeconds(5);     // calls WaitForSeconds(IntPtr) with address 5: the game crashes when it's used
+new WaitForSeconds(5f);    // calls WaitForSeconds(float): what you meant
+```
+**(tested)**: the crash is a `SIGSEGV` whose `fault addr` is the number you passed (`0x5`). It hits any wrapper
+whose constructor takes one number (`WaitForSeconds`, `WaitForSecondsRealtime`, ...). Always pass the exact type:
+`5f` for a `float`, `(double)n` for a `double`, and cast `int` variables too: `new WaitForSeconds((float)delay)`.
 
 ## Your own components (MonoBehaviours)
 
@@ -97,21 +111,22 @@ injected components as usual. Register base classes before the classes that deri
 
 ## Coroutines
 
-`StartCoroutine` works with a C# iterator wrapped by BepInEx **(tested)**, but don't yield `WaitForSeconds`:
+`StartCoroutine` works with a C# iterator wrapped by BepInEx **(tested)**, and so do `WaitForSeconds`,
+`WaitForSecondsRealtime`, `WaitForEndOfFrame`, `WaitForFixedUpdate` and yielding another coroutine **(tested)**:
 
 ```csharp
 using BepInEx.Unity.IL2CPP.Utils.Collections;   // WrapToIl2Cpp
 
 IEnumerator Later() {
-    float end = Time.time + 5;
-    while (Time.time < end) yield return null;   // wait 5 s; NOT new WaitForSeconds(5): that crashes
+    yield return new WaitForSeconds(5f);          // 5f, not 5: see "Numbers in wrapper constructors"
     Plugin.I.Log.LogInfo("5 seconds later");
+    yield return null;                             // one frame
 }
 
 // from one of your MonoBehaviours:
 StartCoroutine(Later().WrapToIl2Cpp());
 ```
-Use `Time.unscaledTime` instead of `Time.time` if the wait should ignore slow motion.
+`WaitForSecondsRealtime(5f)` waits real time, ignoring slow motion.
 
 For simple timers, `Game.OnFrame` with a time check is often easier than a coroutine.
 

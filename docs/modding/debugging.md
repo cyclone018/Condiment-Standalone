@@ -64,7 +64,7 @@ Players (and you) have **TOOLR** in the patcher:
 | `not a generic method definition` | A generic Unity method (`GetComponent<T>()`, ...) | Use `UnityX` or the `Il2CppType.Of<T>()` overloads |
 | `MissingMethodException`, `TypeLoadException` on load | Built against wrappers from another game build | Regenerate the wrappers for the build on the headset and rebuild |
 | `Could not load file or assembly 'X'` | A DLL your mod uses isn't on the headset | Ship it next to yours (package as a `.zip`) |
-| `Fatal signal 11 (SIGSEGV)` right after your coroutine starts | A yielded `WaitForSeconds` | Wait on `Time.time` instead ([coroutines](il2cpp.md#coroutines)) |
+| `Fatal signal 11 (SIGSEGV)`, `fault addr` a tiny number like `0x5` | A wrapper made from a whole number: `new WaitForSeconds(5)` wraps address 5 | Pass the exact type: `new WaitForSeconds(5f)` ([numbers in constructors](il2cpp.md#numbers-in-wrapper-constructors)) |
 | `<key>.load = false: not loaded` | `config.ini` switches your mod off | Set it to `true` or remove the line |
 
 ## Quicker iterations
