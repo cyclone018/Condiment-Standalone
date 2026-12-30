@@ -39,10 +39,57 @@ final class ModRepo {
         String id, name, author, version, description, game = "", file, local, url, sha256;
         String changes = "", icon = "", picture = "", home = "", license = "";
         String blocked;                                // why it can't be installed here, or null
-        boolean untested;                              // a PC mod, not tried on Quest
+        boolean untested;                              // a PC mod (RETUBED-Mods), run on Quest through the compat layer
+        Rating rating = Rating.NONE;                   // how it did when tried on Quest (quest-ratings.json)
         List<String> needs = new ArrayList<>(), conflicts = new ArrayList<>(), tags = new ArrayList<>();
         long size;
         String key() { return source.id + ":" + id; }
+    }
+
+    // ------------------------------------------------------------ Quest ratings
+    /** Condiment's Quest test results, like a Steam Deck rating: quest-ratings.json in Condiment-Mods.
+     *  {"format": 1, "mods": {"<list>:<id>": {"rating": "functional"|"borked", "version": "<tested version>",
+     *   "game": "<game version>", "tested": "<date>", "why": "<what works or doesn't, and why>"}}}
+     *  A mod with no entry, or a newer version than the one tested, is Not Tested. */
+    static final String RATINGS = BASE + "quest-ratings.json";
+    static final class Level { static final int FUNCTIONAL = 0, BORKED = 1, NOT_TESTED = 2; }
+    static final class Rating {
+        static final Rating NONE = new Rating(Level.NOT_TESTED, "", "", "", "");
+        final int level; final String why, version, game, tested;
+        Rating(int l, String why, String version, String game, String tested) { level = l; this.why = why; this.version = version; this.game = game; this.tested = tested; }
+        String label() { return level == Level.FUNCTIONAL ? "Functional" : level == Level.BORKED ? "Borked" : "Not Tested"; }
+    }
+    static final java.util.Map<String, JSONObject> ratings = new java.util.HashMap<>();
+
+    /** Downloads quest-ratings.json; the last good copy is kept on disk for when it can't be reached. */
+    static void fetchRatings(Context c) {
+        File cache = new File(c.getFilesDir(), "quest-ratings.json");
+        String text = null;
+        try (InputStream in = open(RATINGS)) { text = Updater.read(in, 1024 * 1024); }
+        catch (Exception e) { android.util.Log.w("H3Patcher", "quest ratings: " + e); }
+        if (text != null) try { new JSONObject(text); java.nio.file.Files.write(cache.toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (Exception e) { text = null; }
+        if (text == null && cache.isFile()) try { text = new String(java.nio.file.Files.readAllBytes(cache.toPath()), java.nio.charset.StandardCharsets.UTF_8); } catch (IOException ignored) { }
+        synchronized (ratings) {
+            ratings.clear();
+            if (text == null) return;
+            try {
+                JSONObject mods = new JSONObject(text).getJSONObject("mods");
+                for (java.util.Iterator<String> k = mods.keys(); k.hasNext(); ) { String key = k.next(); JSONObject o = mods.optJSONObject(key); if (o != null) ratings.put(key, o); }
+            } catch (org.json.JSONException ignored) { }
+        }
+    }
+
+    /** The rating for this mod at this version. */
+    static Rating rate(Mod m) {
+        JSONObject o; synchronized (ratings) { o = ratings.get(m.key()); }
+        if (o == null) return new Rating(Level.NOT_TESTED, m.untested ? "Nobody from Condiment has tried this PC mod on Quest yet. It runs through the RETUBED Compat Layer (alpha), so it may work, may only partly work, or may stop the game from starting."
+                : m.source.reviewed ? "Not tried on Quest at this version yet." : "This list isn't Condiment's, so its mods aren't in Condiment's Quest tests.", "", "", "");
+        String r = o.optString("rating"), v = o.optString("version"), why = o.optString("why").trim(), game = o.optString("game"), tested = o.optString("tested");
+        int l = "functional".equalsIgnoreCase(r) ? Level.FUNCTIONAL : "borked".equalsIgnoreCase(r) ? Level.BORKED : Level.NOT_TESTED;
+        if (!v.isEmpty() && !v.equals(m.version) && l != Level.NOT_TESTED)
+            return new Rating(Level.NOT_TESTED, "Version " + v + " was tried on Quest and rated " + new Rating(l, "", "", "", "").label() + ": " + why
+                    + "\n\nThis version (" + m.version + ") hasn't been tried yet, and may behave differently.", v, game, tested);
+        return new Rating(l, why, v, game, tested);
     }
 
     /** Downloads and checks a list's index.json. Entries that don't look right are left out. */

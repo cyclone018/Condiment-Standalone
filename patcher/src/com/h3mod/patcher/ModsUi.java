@@ -79,9 +79,11 @@ final class ModsUi {
         for (Sources.Source s : Sources.all(a)) notes.put(s.id, "Loading " + s.name + "...");
         show();
         new Thread(() -> {
+            ModRepo.fetchRatings(a);
             for (Sources.Source s : Sources.all(a)) {
                 try {
                     List<ModRepo.Mod> l = ModRepo.fetch(s);
+                    for (ModRepo.Mod m : l) m.rating = ModRepo.rate(m);
                     synchronized (lists) { lists.put(s.id, l); }
                     notes.remove(s.id);
                     android.util.Log.i("H3Patcher", "Mod list " + s.name + ": " + l.size() + " mod(s)");
@@ -178,6 +180,28 @@ final class ModsUi {
         row.addView(icon(url, name, 56), lp);
     }
     TextView line(String s, int sp, int color) { return a.text(s, sp, color); }
+
+    /** The Quest rating badge: Functional (green), Borked (red), Not Tested (grey). */
+    static final int GREEN = Color.rgb(96, 200, 120), BORKED = Color.rgb(232, 92, 80), UNTESTED = Color.rgb(118, 126, 140);
+    static int ratingColor(ModRepo.Rating r) { return r.level == ModRepo.Level.FUNCTIONAL ? GREEN : r.level == ModRepo.Level.BORKED ? BORKED : UNTESTED; }
+    TextView badge(ModRepo.Rating r, int sp) {
+        String mark = r.level == ModRepo.Level.FUNCTIONAL ? "\u2713  " : r.level == ModRepo.Level.BORKED ? "\u2715  " : "?  ";
+        TextView t = line(mark + r.label().toUpperCase(Locale.ROOT), sp, Color.WHITE);
+        t.setTypeface(Ui.condensed(), Typeface.BOLD);
+        t.setPadding(Ui.dp(a, 8), Ui.dp(a, 2), Ui.dp(a, 8), Ui.dp(a, 2));
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(ratingColor(r)); g.setCornerRadius(Ui.dp(a, 4));
+        t.setBackground(g);
+        return t;
+    }
+    /** A mod's name with its rating badge beside it. */
+    LinearLayout nameRow(TextView name, ModRepo.Rating r) {
+        LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(name);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.leftMargin = Ui.dp(a, 10);
+        row.addView(badge(r, 12), lp);
+        return row;
+    }
     void note(String s) { list.addView(line(s, 15, GREY)); }
 
     // Installed ---------------------------------------------------------------------------------------------------
@@ -203,7 +227,7 @@ final class ModsUi {
             addIcon(r, m == null ? "" : m.icon, name);
             LinearLayout info = new LinearLayout(a); info.setOrientation(LinearLayout.VERTICAL);
             TextView t = line(name + (rec == null ? "" : "  " + rec.version), 17, isOff ? GREY : Color.WHITE); t.setTypeface(Typeface.DEFAULT_BOLD);
-            info.addView(t);
+            info.addView(m != null ? nameRow(t, m.rating) : t);
             Sources.Source src = rec == null ? null : Sources.byId(a, rec.source);
             info.addView(line(f.getName() + "  ·  " + UserMods.kind(f.getName()) + ", " + ModRepo.kb(f.length())
                     + "  ·  " + (src == null ? "your own file" : "from " + src.name), 14, GREY));
@@ -288,7 +312,7 @@ final class ModsUi {
         list.addView(top);
         if (retubed) {
             TextView warn = line("PC mods from RETUBED-Mods, the list RETUBED's Mod browser uses. On Quest they run through the RETUBED Compat Layer (alpha): "
-                    + "most have never been tried on Quest, and some may not load, may break parts of the game, or may stop it from starting. "
+                    + "each one's badge says how it did on Quest (Functional, Borked or Not Tested; tap a mod for why). Untested ones may not load, may break parts of the game, or may stop it from starting. "
                     + "If the game won't start, use TOOLR \u2192 Start without mods.", 15, AMBER);
             warn.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
             list.addView(warn);
@@ -312,7 +336,7 @@ final class ModsUi {
         addIcon(r, m.icon, m.name);
         LinearLayout info = new LinearLayout(a); info.setOrientation(LinearLayout.VERTICAL);
         TextView name = line(m.name + "  " + m.version, 17, Color.WHITE); name.setTypeface(Typeface.DEFAULT_BOLD);
-        info.addView(name);
+        info.addView(nameRow(name, m.rating));
         info.addView(line("by " + m.author + "  \u00B7  " + UserMods.kind(m.local) + ", " + ModRepo.kb(m.size), 14, GREY));
         if (!m.description.isEmpty()) { TextView d = line(m.description, 15, BODY); d.setMaxLines(2); d.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(d); }
         String st = stateOf(m);
@@ -347,7 +371,7 @@ final class ModsUi {
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)); ip.rightMargin = Ui.dp(a, 18);
         head.addView(icon(m.icon, m.name, 96), ip);
         LinearLayout t = new LinearLayout(a); t.setOrientation(LinearLayout.VERTICAL);
-        TextView n = line(m.name, 28, Color.WHITE); n.setTypeface(Ui.heavy()); t.addView(n);
+        TextView n = line(m.name, 28, Color.WHITE); n.setTypeface(Ui.heavy()); t.addView(nameRow(n, m.rating));
         t.addView(line("Version " + m.version + "  \u00B7  by " + m.author, 16, BODY));
         t.addView(line("From " + m.source.name + (m.source.reviewed ? " (Condiment's own list)" : m.untested ? " (PC mods, untested on Quest)" : " (not reviewed by Condiment)"),
                 15, m.source.reviewed ? GREY : AMBER));
@@ -371,7 +395,13 @@ final class ModsUi {
         list.addView(buttons);
 
         if (m.blocked != null) section(null, m.blocked, RED);
-        if (m.untested) section(null, "A PC mod for RETUBED, run on Quest through the RETUBED Compat Layer (alpha). Nobody has checked it on Quest: it may not load, may break parts of the game, or may stop it from starting.", AMBER);
+        {
+            ModRepo.Rating r = m.rating;
+            String when = r.tested.isEmpty() ? "" : "Tested " + r.tested + (r.version.isEmpty() ? "" : " with version " + r.version) + (r.game.isEmpty() ? "" : ", game " + r.game) + ".";
+            section("On Quest: " + r.label(), r.why + (when.isEmpty() ? "" : "\n\n" + when), r.level == ModRepo.Level.BORKED ? RED : r.level == ModRepo.Level.FUNCTIONAL ? BODY : GREY);
+        }
+        if (m.untested && m.rating.level != ModRepo.Level.NOT_TESTED) section(null, "A PC mod for RETUBED, run on Quest through the RETUBED Compat Layer (alpha).", GREY);
+        else if (m.untested) { }
         else if (!m.source.reviewed) section(null, "This list isn't Condiment's. Its mods haven't been looked at by anyone from Condiment: a mod is code that runs inside the game, so only install from people you trust.", AMBER);
         if (!big.isEmpty()) {
             ImageView pic = new ImageView(a); pic.setAdjustViewBounds(true); pic.setScaleType(ImageView.ScaleType.FIT_START);
@@ -449,9 +479,12 @@ final class ModsUi {
         }
         if (!clash.isEmpty()) steps.add(() -> Ui.confirm(a, "These don't work together", new LinkedHashSet<>(clash).toString().replaceAll("[\\[\\]]", "").replace(", ", "\n")
                 + "\n\nWith both installed, the game may not start or a mod may not work. Install anyway?", "Install anyway", this::advance));
-        boolean untested = false; for (ModRepo.Mod x : plan) untested |= x.untested;
+        boolean borked = false; for (ModRepo.Mod x : plan) borked |= x.rating.level == ModRepo.Level.BORKED;
+        if (borked) steps.add(() -> Ui.confirm(a, "Borked on Quest", "These were tried on Quest and don't work there:\n\n" + borkedWhy(plan)
+                + "\n\nInstall anyway?", "Install anyway", this::advance));
+        boolean untested = false; for (ModRepo.Mod x : plan) untested |= x.untested && x.rating.level == ModRepo.Level.NOT_TESTED;
         if (untested) steps.add(() -> Ui.confirm(a, "Untested mods", "RETUBED mods are made for the PC game. On Quest they run through the RETUBED Compat Layer, which is an alpha, "
-                + "and these mods haven't been tested on Quest:\n\n" + untestedNames(plan) + "\n\nThey may not load, may break parts of the game, or may stop it from starting. "
+                + "and these haven't been tested on Quest (at this version):\n\n" + untestedNames(plan) + "\n\nThey may not load, may break parts of the game, or may stop it from starting. "
                 + "If that happens, open TOOLR and use \"Start without mods\" or \"Find the mod that breaks the game\".", "Install anyway", this::advance));
         for (Sources.Source s : outside(plan)) steps.add(() -> Ui.confirmWithBox(a, "Mods from outside Condiment's list",
                 "These come from " + s.name + ", which you added. Nobody from Condiment has looked at them. A mod is code that runs inside the game with all its "
@@ -478,7 +511,8 @@ final class ModsUi {
         plan.add(m);   // what it needs comes first
     }
     static boolean inPlan(List<ModRepo.Mod> plan, String key) { for (ModRepo.Mod x : plan) if (x.key().equals(key)) return true; return false; }
-    static String untestedNames(List<ModRepo.Mod> plan) { StringBuilder s = new StringBuilder(); for (ModRepo.Mod x : plan) if (x.untested) s.append("\u2022  ").append(x.name).append("\n"); return s.toString().trim(); }
+    static String borkedWhy(List<ModRepo.Mod> plan) { StringBuilder s = new StringBuilder(); for (ModRepo.Mod x : plan) if (x.rating.level == ModRepo.Level.BORKED) s.append("\u2022  ").append(x.name).append(": ").append(x.rating.why).append("\n"); return s.toString().trim(); }
+    static String untestedNames(List<ModRepo.Mod> plan) { StringBuilder s = new StringBuilder(); for (ModRepo.Mod x : plan) if (x.untested && x.rating.level == ModRepo.Level.NOT_TESTED) s.append("\u2022  ").append(x.name).append("\n"); return s.toString().trim(); }
     static String othersNames(List<ModRepo.Mod> plan, ModRepo.Mod m) { StringBuilder s = new StringBuilder(); for (ModRepo.Mod x : plan) if (x != m) s.append("\u2022  ").append(x.name).append(" ").append(x.version).append("\n"); return s.toString().trim(); }
     static List<Sources.Source> outside(List<ModRepo.Mod> plan) {
         List<Sources.Source> l = new ArrayList<>();
