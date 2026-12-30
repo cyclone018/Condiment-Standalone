@@ -2,7 +2,7 @@
 
 Native mods are arm64 shared libraries that the loader loads right after the game's IL2CPP runtime starts, before
 the first scene. They suit small hooks with no dependencies, or code that must run before .NET starts. For most mods,
-[C# plugins](PLUGINS.md) are easier.
+[C# plugins](modding/README.md) are easier.
 
 ## Start one
 

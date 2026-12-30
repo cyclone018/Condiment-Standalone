@@ -1,0 +1,18 @@
+# Condiment Standalone
+
+> Modloader for Hot Dogs, Horseshoes & Hand Grenades 2 (H3VR2) on Meta Quest: BepInEx 6 IL2CPP plugins
+> (HarmonyX, Il2CppInterop, .NET 8 Mono on Android) and native arm64 mods, inside the Quest build of the game.
+> Not for H3VR (the first game) and not BepInEx 5.
+
+AI assistants writing a mod: read docs/LLM.md first. It's one self-contained page with the hard rules, a tested
+template, the API and the crashes to avoid.
+
+## Docs
+
+- [LLM reference](https://raw.githubusercontent.com/cyclone018/Condiment-Standalone/main/docs/LLM.md): everything an assistant needs, on one page
+- [Modding guide](https://github.com/cyclone018/Condiment-Standalone/tree/main/docs/modding): the in-depth guide for people
+- [Native mods](https://raw.githubusercontent.com/cyclone018/Condiment-Standalone/main/docs/NATIVE_MODS.md): C++ mods and the H3ModAPI
+- [Sample plugin](https://raw.githubusercontent.com/cyclone018/Condiment-Standalone/main/examples/SamplePlugin/Plugin.cs)
+- [Condiment API source](https://raw.githubusercontent.com/cyclone018/Condiment-Standalone/main/dotnet/H3Mod.Host/Api.cs)
+- [Plugin helpers source](https://raw.githubusercontent.com/cyclone018/Condiment-Standalone/main/dotnet/PluginHelpers/UnityX.cs)
+- [Mod list and publishing](https://github.com/cyclone018/Condiment-Mods)
