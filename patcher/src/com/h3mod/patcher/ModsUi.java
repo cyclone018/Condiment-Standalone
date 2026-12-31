@@ -344,8 +344,8 @@ final class ModsUi {
         if (!flag.isEmpty()) info.addView(line(flag, 14, m.blocked != null ? RED : AMBER));
         r.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button b = Ui.flat(a, "", Ui.RELISH);
-        b.setText("installed".equals(st) ? "Installed" : "update".equals(st) ? "Update" + BADGE : "Install");
-        Ui.enable(b, !a.busy && !working && !loading && !"installed".equals(st) && m.blocked == null);
+        b.setText("installed".equals(st) ? "Installed" : "held".equals(st) ? "Held" : "update".equals(st) ? "Update" + BADGE : "Install");
+        Ui.enable(b, !a.busy && !working && !loading && !"installed".equals(st) && !"held".equals(st) && m.blocked == null);
         b.setOnClickListener(v -> install(m));
         r.addView(b);
         r.setOnClickListener(v -> { open = m; show(); scroll.scrollTo(0, 0); });
@@ -355,6 +355,7 @@ final class ModsUi {
         List<String> l = new ArrayList<>();
         if (m.blocked != null) l.add(m.blocked);
         if ("update".equals(st)) l.add(BADGE.trim() + " Update to " + m.version);
+        if ("held".equals(st)) l.add("Held at " + ModRepo.pinned(a, m) + " (newest is " + m.version + ")");
         if (!m.game.isEmpty() && !m.game.equals(a.installedGameVersion())) l.add("Made for game " + m.game);
         List<String> need = new ArrayList<>(); for (String n : m.needs) if (!installed(n)) need.add(n);
         if (!need.isEmpty() && st == null) l.add("Also installs " + names(need));
@@ -380,10 +381,16 @@ final class ModsUi {
 
         String st = stateOf(m);
         LinearLayout buttons = new LinearLayout(a); buttons.setOrientation(LinearLayout.HORIZONTAL); buttons.setPadding(0, 0, 0, Ui.dp(a, 12));
-        Button main = Ui.flat(a, "installed".equals(st) ? "Installed" : "update".equals(st) ? "Update to " + m.version + BADGE : "Install", Ui.RELISH);
+        Button main = Ui.flat(a, "installed".equals(st) ? "Installed" : "held".equals(st) ? "Back to " + m.version : "update".equals(st) ? "Update to " + m.version + BADGE : "Install", Ui.RELISH);
         Ui.enable(main, !a.busy && !working && !"installed".equals(st) && m.blocked == null);
-        main.setOnClickListener(v -> install(m));
+        main.setOnClickListener(v -> { if ("held".equals(st)) choose(m); else install(m); });
         addButton(buttons, main);
+        if (!m.versions.isEmpty()) {
+            Button vb = Ui.flat(a, "Versions...", Ui.STEEL);
+            Ui.enable(vb, !a.busy && !working && m.blocked == null);
+            vb.setOnClickListener(v -> versions(m));
+            addButton(buttons, vb);
+        }
         String file = ModRepo.installedFile(a, m.key());
         if (file != null) {
             boolean isOff = UserMods.isOff(a, file);
@@ -412,6 +419,8 @@ final class ModsUi {
             Images.showLarge(a, pic, big);
         }
         if (!m.description.isEmpty()) section("About", m.description, BODY);
+        if ("held".equals(st)) section(null, "You picked version " + ModRepo.pinned(a, m) + " of this mod, so the patcher doesn't update it on its own. "
+                + "Tap Back to " + m.version + " to follow the newest again, or Versions... to pick another.", AMBER);
         if (!m.changes.isEmpty()) section("What's new in " + m.version, m.changes, BODY);
         if (!m.needs.isEmpty()) {
             StringBuilder s = new StringBuilder();
@@ -459,9 +468,45 @@ final class ModsUi {
         list.addView(buttons);
     }
 
+    // ------------------------------------------------------------ versions
+    /** The mod's releases, newest first: picking one installs it in place of the one there. */
+    void versions(ModRepo.Mod m) {
+        List<ModRepo.Mod> all = new ArrayList<>(); all.add(m); all.addAll(m.versions);
+        String have = ModRepo.installedVersion(a, m);
+        String[] items = new String[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            ModRepo.Mod v = all.get(i);
+            List<String> bits = new ArrayList<>();
+            if (i == 0) bits.add("newest");
+            if (v.version.equals(have)) bits.add("installed");
+            if (!v.date.isEmpty()) bits.add(v.date);
+            if (!v.game.isEmpty() && !v.game.equals(a.installedGameVersion())) bits.add("made for game " + v.game);
+            items[i] = (v.version.equals(have) ? "\u2713  " : "     ") + v.version + (bits.isEmpty() ? "" : "   (" + String.join(", ", bits) + ")");
+        }
+        Ui.pick(a, m.name + ": pick a version", items, i -> choose(all.get(i)));
+    }
+    /** Installs this version of a mod after saying what that means. */
+    void choose(ModRepo.Mod v) {
+        ModRepo.Mod newest = v.older() ? v.latest : v;
+        String have = ModRepo.installedVersion(a, newest);
+        if (v.version.equals(have) && v.older() == (ModRepo.pinned(a, newest) != null) && "installed".equals(ModRepo.state(a, v))) {
+            Ui.tell(a, v.name, "Version " + v.version + " is already installed."); return;
+        }
+        StringBuilder s = new StringBuilder();
+        if (v.older()) s.append("Version ").append(v.version).append(" replaces the one installed. It stays on ").append(v.version)
+                .append(": the patcher won't update this mod on its own until you pick another version, or tap Back to ").append(newest.version).append(" on its page.");
+        else s.append("Version ").append(v.version).append(" is the newest. The patcher keeps this mod up to date again from now on.");
+        if (!v.game.isEmpty() && !v.game.equals(a.installedGameVersion())) s.append("\n\nIt was made for game ").append(v.game).append(", and yours is ").append(a.installedGameVersion()).append(": it may not work.");
+        if (!v.changes.isEmpty()) s.append("\n\nWhat's in ").append(v.version).append(":\n").append(v.changes);
+        s.append("\n\nThe game gets it with your next Update game.");
+        Ui.confirm(a, "Switch " + v.name + " to " + v.version + "?", s.toString(), "Switch", () -> { switching = true; install(v); });
+    }
+    boolean switching;     // the version picker already said what's coming: no "Update to" dialog as well
+
     // ------------------------------------------------------------ installing
     /** Install or update, with what it needs: after the checks and warnings that apply. */
     void install(ModRepo.Mod m) {
+        boolean picked = switching; switching = false;
         if (a.busy || working) return;
         if (m.blocked != null) { Ui.tell(a, m.name, m.blocked); return; }
         // what it needs, and what that needs
@@ -492,7 +537,7 @@ final class ModsUi {
                 + "permissions: it could break your game or saves, or do something harmful, like sending your data somewhere. Only install mods from people you trust.",
                 "Don't warn me again for this repository", "Install", noWarn -> { if (noWarn) Sources.setNoWarn(a, s.id); advance(); }));
         if (plan.size() > 1) steps.add(() -> Ui.confirm(a, "Install " + m.name + "?", "It needs these too, so they'll be installed with it:\n\n" + othersNames(plan, m), "Install all", this::advance));
-        else if ("update".equals(stateOf(m)) && !m.changes.isEmpty()) steps.add(() -> Ui.confirm(a, "Update " + m.name + " to " + m.version + "?", m.changes, "Update", this::advance));
+        else if (!picked && "update".equals(stateOf(m)) && !m.changes.isEmpty()) steps.add(() -> Ui.confirm(a, "Update " + m.name + " to " + m.version + "?", m.changes, "Update", this::advance));
         steps.add(() -> download(plan));
         run(steps);
     }

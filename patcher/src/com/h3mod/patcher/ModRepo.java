@@ -19,7 +19,9 @@ import java.util.regex.Pattern;
  *
  *  Condiment format (Condiment-Mods' index.json, built by its GitHub Action, and the player's own repositories):
  *    {"mods": [{"id", "name", "author", "version", "description", "game", "file", "path", "size", "sha256",
- *               "needs": [ids], "conflicts": [ids], "changes", "tags": [], "icon": "mods/<id>/icon.png", "home"}]}
+ *               "needs": [ids], "conflicts": [ids], "changes", "tags": [], "icon": "mods/<id>/icon.png", "home",
+ *               "older_versions": [{"version", "path": "mods/<id>/versions/<version>/<file>", "size", "sha256", "game",
+ *                             "needs", "conflicts", "changes", "date"}]}]}   (past releases, newest first)
  *    A needed or conflicting id is in the same list, or "<list>:<id>" for another (condiment:tubekit).
  *  RETUBED format (RETUBED-Mods' index.json): {"format": 1, "mods": [{"id", "kind", "name", "author", "description",
  *    "home", "license", "picture", "tags", "versions": [{"version", "url", "file", "size", "sha256", "dependencies"}]}]}.
@@ -29,6 +31,7 @@ final class ModRepo {
     static final String PAGE = "https://github.com/cyclone018/Condiment-Mods";
     static final long MAX_SIZE = 300L * 1024 * 1024;
     static final Pattern PATH = Pattern.compile("^mods/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$");
+    static final Pattern VPATH = Pattern.compile("^mods/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/versions/[A-Za-z0-9][A-Za-z0-9._+-]{0,63}/[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$");
     static final Pattern FILE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$");
     static final Pattern ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
     static final Pattern HEX = Pattern.compile("^[0-9a-f]{64}$");
@@ -43,7 +46,20 @@ final class ModRepo {
         Rating rating = Rating.NONE;                   // how it did when tried on Quest (quest-ratings.json)
         List<String> needs = new ArrayList<>(), conflicts = new ArrayList<>(), tags = new ArrayList<>();
         long size;
+        String date = "";                              // when this version was released, if the list says
+        List<Mod> versions = new ArrayList<>();        // its past releases, newest first (the version picker)
+        Mod latest;                                    // for a past release: the current one; null for the current one
         String key() { return source.id + ":" + id; }
+        boolean older() { return latest != null; }
+        /** A past release of this mod, sharing everything but what differs per version. */
+        Mod past(String version, String url, String sha256, long size) {
+            Mod v = new Mod();
+            v.source = source; v.id = id; v.name = name; v.author = author; v.description = description;
+            v.file = file; v.local = local; v.icon = icon; v.picture = picture; v.home = home; v.license = license;
+            v.tags = tags; v.untested = untested; v.blocked = blocked; v.rating = rating;
+            v.version = version; v.url = url; v.sha256 = sha256; v.size = size; v.latest = this;
+            return v;
+        }
     }
 
     // ------------------------------------------------------------ Quest ratings
@@ -187,7 +203,7 @@ final class ModRepo {
         try {
             JSONObject root = new JSONObject(text);
             JSONArray a = root.getJSONArray("mods");
-            boolean retubed = a.length() > 0 && a.getJSONObject(0).has("versions");
+            boolean retubed = a.length() > 0 && a.getJSONObject(0).has("versions") && !a.getJSONObject(0).has("path");
             List<Mod> mods = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
                 try {
@@ -223,10 +239,25 @@ final class ModRepo {
         String icon = j.optString("icon", "");
         if (PATH.matcher(icon).matches() && !icon.contains("..")) m.icon = s.base + icon;
         m.url = s.base + path;
+        m.date = j.optString("date", "");
         boolean ok = ID.matcher(m.id).matches() && PATH.matcher(path).matches() && !path.contains("..")
                 && path.endsWith("/" + m.file) && UserMods.kind(m.file) != null
                 && HEX.matcher(m.sha256).matches() && m.size > 0 && m.size <= MAX_SIZE;
-        return ok ? m : null;
+        if (!ok) return null;
+        JSONArray vs = j.optJSONArray("older_versions");
+        if (vs != null) for (int i = 0; i < vs.length() && i < 100; i++) {
+            JSONObject o = vs.optJSONObject(i);
+            if (o == null) continue;
+            String vp = o.optString("path");
+            Mod v = m.past(o.optString("version"), s.base + vp, o.optString("sha256").toLowerCase(Locale.ROOT), o.optLong("size", -1));
+            v.game = o.optString("game", ""); v.changes = o.optString("changes", ""); v.date = o.optString("date", "");
+            for (String n : strings(o.optJSONArray("needs"))) v.needs.add(qualify(s, n));
+            for (String n : strings(o.optJSONArray("conflicts"))) v.conflicts.add(qualify(s, n));
+            if (!v.version.isEmpty() && !v.version.equals(m.version) && VPATH.matcher(vp).matches() && !vp.contains("..")
+                    && vp.startsWith("mods/" + m.id + "/versions/") && vp.endsWith("/" + m.file)
+                    && HEX.matcher(v.sha256).matches() && v.size > 0 && v.size <= MAX_SIZE) m.versions.add(v);
+        }
+        return m;
     }
 
     static Mod retubedEntry(Sources.Source s, JSONObject j) throws org.json.JSONException {
@@ -242,12 +273,27 @@ final class ModRepo {
         m.version = v.optString("version"); m.url = https(v.optString("url")); m.file = v.optString("file");
         m.sha256 = v.optString("sha256").toLowerCase(Locale.ROOT); m.size = v.optLong("size", -1);
         m.untested = true;
+        // RETUBED lists every release, newest first: the rest are its past versions
+        for (int i = 1; i < vs.length() && i < 100; i++) {
+            JSONObject o = vs.optJSONObject(i);
+            if (o == null) continue;
+            Mod p = m.past(o.optString("version"), https(o.optString("url")), o.optString("sha256").toLowerCase(Locale.ROOT), o.optLong("size", -1));
+            p.file = o.optString("file");
+            p.needs.add(COMPAT);
+            JSONArray pd = o.optJSONArray("dependencies");
+            if (pd != null) for (int k = 0; k < pd.length(); k++) {
+                String d = pd.optJSONObject(k) == null ? "" : pd.optJSONObject(k).optString("id");
+                if (!d.isEmpty()) p.needs.add("retubed.tubekit".equals(d) ? TUBEKIT : s.id + ":" + d);
+            }
+            if (!p.version.isEmpty() && !p.url.isEmpty() && HEX.matcher(p.sha256).matches() && p.size > 0 && p.size <= MAX_SIZE) m.versions.add(p);
+        }
         if ("retubed.tubekit".equals(m.id)) return null;   // TubeKit comes from the Condiment list (its Quest build)
         if ("lionmanofgod.coop".equals(m.id)) m.blocked = "On Quest, install RETUBED Co-op (Quest port) from the Condiment list instead.";
         // RETUBED's zips carry their version (Author-Name-1.0.0.zip): the copy here doesn't, so a new version replaces it
         String stem = m.file.replaceAll("(?i)\\.zip$", "");
         if (stem.endsWith("-" + m.version)) stem = stem.substring(0, stem.length() - m.version.length() - 1);
         m.local = m.file.toLowerCase(Locale.ROOT).endsWith(".zip") ? stem + ".zip" : m.file;
+        for (Mod p : m.versions) { p.local = m.local; p.blocked = m.blocked; }
         m.needs.add(COMPAT);
         JSONArray deps = v.optJSONArray("dependencies");
         if (deps != null) for (int i = 0; i < deps.length(); i++) {
@@ -279,17 +325,31 @@ final class ModRepo {
             r.id = m.id; r.source = m.source.id; r.version = m.version; r.sha256 = m.sha256; r.name = m.name;
             r.from = before != null && !before.version.equals(m.version) ? before.version : before != null ? before.from : "";
             r.pending = true;
+            r.pinned = m.older();       // a past version picked by hand stays until another is picked
             put(c, m.local, r);
         }
         return line;
     }
 
-    /** "installed", "update" (another version of it is in the mod folder) or null (not there). */
+    /** "installed", "held" (a past version the player picked is in the mod folder), "update" (another version of it is
+     *  there) or null (not there). */
     static String state(Context c, Mod m) {
         File f = new File(UserMods.dir(c), m.local);
         if (f.isFile() && f.length() == m.size && m.sha256.equals(sha256(f))) return "installed";
+        Record held = records(c).get(m.local);
+        if (f.isFile() && held != null && held.matches(m) && held.pinned) return "held";
         if (f.isFile()) return "update";
         for (Record r : records(c).values()) if (r.matches(m)) return "update";
+        return null;
+    }
+    /** The version a mod is held at by the player's own pick (a past one), or null when it follows the list. */
+    static String pinned(Context c, Mod m) {
+        for (Record r : records(c).values()) if (r.matches(m) && r.pinned) return r.version;
+        return null;
+    }
+    /** The version of a mod that's installed from a list, or null. */
+    static String installedVersion(Context c, Mod m) {
+        for (Record r : records(c).values()) if (r.matches(m)) return r.version;
         return null;
     }
     /** The local file of an installed mod from a list, or null. */
@@ -301,7 +361,7 @@ final class ModRepo {
     // ------------------------------------------------ installed versions (files/repo_mods.json)
     /** A mod file that came from a list: which list, mod and version, and whether it's waiting for the next game update. */
     static final class Record {
-        String id, source = Sources.CONDIMENT, version, sha256, name = "", from = ""; boolean pending;
+        String id, source = Sources.CONDIMENT, version, sha256, name = "", from = ""; boolean pending, pinned;
         String key() { return source + ":" + id; }
         boolean matches(Mod m) { return id.equals(m.id) && source.equals(m.source.id); }
     }
@@ -321,6 +381,7 @@ final class ModRepo {
                 Record r = new Record();
                 r.id = o.optString("id"); r.source = o.optString("source", Sources.CONDIMENT); r.version = o.optString("version");
                 r.sha256 = o.optString("sha256"); r.name = o.optString("name"); r.from = o.optString("from"); r.pending = o.optBoolean("pending");
+                r.pinned = o.optBoolean("pinned");
                 m.put(file, r);
             }
         } catch (Exception ignored) { }
@@ -332,7 +393,7 @@ final class ModRepo {
             for (java.util.Map.Entry<String, Record> e : m.entrySet()) {
                 Record r = e.getValue();
                 j.put(e.getKey(), new JSONObject().put("id", r.id).put("source", r.source).put("version", r.version).put("sha256", r.sha256)
-                        .put("name", r.name).put("from", r.from).put("pending", r.pending));
+                        .put("name", r.name).put("from", r.from).put("pending", r.pending).put("pinned", r.pinned));
             }
             File tmp = new File(recordsFile(c) + ".part");
             try (OutputStream o = new FileOutputStream(tmp)) { o.write(j.toString(1).getBytes("UTF-8")); }
@@ -351,7 +412,7 @@ final class ModRepo {
     /** Should this listed mod replace what's installed on its own? Only mods that came from that list, when it has a
      *  different file for them, and not when it was made for a different game version than the one installed. */
     static boolean autoUpdate(Context c, Mod m, Record r, String gameVersion) {
-        if (r == null || !r.matches(m) || r.sha256.equals(m.sha256) || m.blocked != null) return false;
+        if (r == null || !r.matches(m) || r.pinned || r.sha256.equals(m.sha256) || m.blocked != null) return false;
         if (!m.game.isEmpty() && !gameVersion.isEmpty() && !m.game.equals(gameVersion)) return false;
         return true;
     }
