@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  <b>Mods for Hot Dogs, Horseshoes &amp; Hand Grenades 2 on Meta Quest. No PC needed.</b>
+  <b>A Standalone Modloader for Hot Dogs, Horseshoes &amp; Hand Grenades 2 on Meta Quest 3/3S.</b>
 </p>
 
 <p align="center">
