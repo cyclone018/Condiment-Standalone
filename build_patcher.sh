@@ -5,7 +5,7 @@
 #
 # usage: ./build_patcher.sh [game version]     the version it's tested with (default: TESTED_GAME_VERSION);
 #        the patcher warns, but still patches, when the installed game differs.
-# Output name: out/Condiment_Standalone_CMOD_<VERSION>.apk (VERSION file).
+# Output name: out/Condiment_Standalone_CMOD_<version>.apk (version.sh: VERSION, or the next one with -T<n> locally).
 #   EMBED_KEY=1  put your keystore/condiment.jks key inside the app, so games patched on the headset and
 #                games from ./patch_apk.sh update each other in place. Only for your own headset: anyone with the
 #                APK has the key. Without it, each headset makes its own key in its Android Keystore.
@@ -13,8 +13,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 GAME=${1:-$(tr -d ' \n' < TESTED_GAME_VERSION)}
-VERSION=$(tr -d ' \n' < VERSION)
-IFS=. read -r V1 V2 V3 <<< "$VERSION"; VCODE=$((V1 * 10000 + V2 * 100 + V3))
+source ./version.sh
+IFS=. read -r V1 V2 V3 <<< "${VERSION%%-*}"; VCODE=$((V1 * 10000 + V2 * 100 + V3))
 BT=tools/android-14
 JAR=tools/dl/platform34/android-34/android.jar
 KS=${KS:-keystore/condiment.jks}; PASS=${KS_PASS:-condiment}
@@ -31,6 +31,8 @@ rm -rf "$W"; mkdir -p "$W/assets" "$W/classes" "$W/dex" "$W/apksig" keystore
 echo "[2/6] payload"
 python3 -I scripts/make_payload.py "$GAME" "$W/assets/payload.zip"
 cp out/libmain.so "$W/assets/libmain.so"
+mkdir -p "$W/assets/fonts" && cp patcher/fonts/*.ttf "$W/assets/fonts/"   # the title font (SIL OFL, patcher/fonts)
+cp patcher/images/brand.png "$W/assets/brand.png"                         # the logo at the top
 if [ "$EMBED_KEY" = 1 ]; then
     [ -f "$KS" ] || { echo "no $KS yet: run ./patch_apk.sh once, or drop EMBED_KEY"; exit 1; }
     P12="$W/key.p12"; ALIAS=$(keytool -list -keystore "$KS" -storepass "$PASS" | awk -F, '/PrivateKeyEntry/{print $1; exit}')

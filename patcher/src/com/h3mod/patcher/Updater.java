@@ -63,7 +63,9 @@ final class Updater {
             int p = i < x.length ? num(x[i]) : 0, q = i < y.length ? num(y[i]) : 0;
             if (p != q) return Integer.compare(p, q);
         }
-        return 0;
+        // a test build ("0.2.3-T4") comes before the release of the same number
+        boolean ta = a.contains("-"), tb = b.contains("-");
+        return ta == tb ? 0 : ta ? -1 : 1;
     }
     static int num(String s) { try { return Integer.parseInt(s.replaceAll("[^0-9].*$", "")); } catch (Exception e) { return 0; } }
 

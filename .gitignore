@@ -8,6 +8,8 @@
 *.hdog
 # Build output
 /out
+.test_build
+.test_version
 bin/
 obj/
 # Your signing keys and personal config

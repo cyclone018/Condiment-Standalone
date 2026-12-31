@@ -56,6 +56,10 @@ patcher app. Set `NDK=/path/to/ndk` to use another NDK.
 | `./patch_apk.sh [base.apk]` | builds `out/h3vr2_modded.apk`: the game with the loader inside, signed with `keystore/condiment.jks` (made on first run). |
 | `./build_patcher.sh [game version]` | builds `out/Condiment_Standalone_CMOD_<version>.apk`, the headset app with everything inside (see below). |
 
+A build from source carries the commit it was built from after the version (`0.3.0-1a2b3c4`, with `-dirty` when it has
+uncommitted changes), in the game's version text, the patcher and the app's name, so it's never mistaken for an
+official build. Official builds (the release workflow, or `RELEASE=1 ./build_patcher.sh`) carry the plain version.
+
 ### The patcher app
 
 ```bash
