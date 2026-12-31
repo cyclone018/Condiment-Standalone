@@ -1,7 +1,8 @@
 // ---------------------------------------------------------- version tag ---
 // Appends "_CMOD_<version>" to the game's version text on the main menu and the wrist menu
 // (e.g. 20261221A_CMOD_0.1.0), so a modded game is easy to tell apart, in screenshots too.
-// Under it goes the status line (notify(2, msg) in loader.cpp), e.g. the first-start "preparing mods" warning.
+// Under it goes the status line (notify(2, msg) in loader.cpp), e.g. the first-start "preparing mods" warning,
+// then the plugin line (notify(3, msg)): "N Plugins loaded.  A, B, C (RT)".
 // CONDIMENT_VERSION comes from the VERSION file (build.sh). Included by loader.cpp.
 #ifndef CONDIMENT_VERSION
 #define CONDIMENT_VERSION "dev"
@@ -28,6 +29,8 @@ static void tag(void* label) {
         std::lock_guard<std::mutex> lock(g_status_mu);
         for (char ch : g_status) if ((unsigned char)ch >= 0x80) return;   // ASCII only, like the label
         if (!g_status.empty()) want += "\n<b><color=#FFC040>" + g_status + "</color></b>";
+        for (char ch : g_plugins) if ((unsigned char)ch >= 0x80) return;
+        if (!g_plugins.empty()) want += "\n<size=75%>" + g_plugins + "</size>";
     }
     if (want == u) return;
     set_text(label, api_string_new(want.c_str()), mi_set);

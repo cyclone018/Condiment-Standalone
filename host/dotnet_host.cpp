@@ -11,8 +11,12 @@
 // config.ini:  dotnet_host.load = true/false
 #include "../include/mod_helpers.h"
 #include <dirent.h>
+#include <algorithm>
 #include <map>
 #include <mutex>
+#include <condition_variable>
+#include <atomic>
+#include <chrono>
 #include <sys/mman.h>
 #include <signal.h>
 #include <dlfcn.h>
@@ -38,6 +42,7 @@ static MonoImage* (*mono_assembly_get_image)(MonoAssembly*);
 static MonoClass* (*mono_class_from_name)(MonoImage*, const char*, const char*);
 static MonoMethod* (*mono_class_get_method_from_name)(MonoClass*, const char*, int);
 static MonoObject* (*mono_runtime_invoke)(MonoMethod*, void*, void**, MonoObject**);
+static void* (*mono_thread_attach)(MonoDomain*);
 static void (*mono_add_internal_call)(const char*, const void*);
 static char* (*mono_string_to_utf8)(MonoString*);
 static void (*mono_free)(void*);
@@ -105,6 +110,14 @@ static bool ic_button(int key, int hand) { return A->button(key, hand); }
 static bool ic_button_down(int key, int hand) { return A->button_down(key, hand); }
 static void ic_notify(int hand, MonoString* m) { A->notify(hand, U8(m)); }
 static void* ic_hand(int hand) { return A->hand(hand); }
+#include <jni.h>
+#include <math.h>
+#include <pthread.h>
+#include "firstrun.inc"
+static bool ic_first_start(MonoString* step) { firstrun::api_first_start(U8(step)); bool h; { std::lock_guard<std::mutex> l(firstrun::mu); h = firstrun::holding; } return h; }
+static void ic_first_start_done(bool ok, MonoString* m) { firstrun::api_first_start_done(ok, U8(m)); }
+static void ic_startup_panel(MonoString* t, bool dark) { firstrun::api_startup_panel(U8(t), dark); }
+static void ic_restart_game() { firstrun::restart(); }
 static void ic_menu_toggle(MonoString* l, MonoString* k, bool d) { A->menu_toggle(U8(l), U8(k), d); }
 static void ic_menu_slider(MonoString* l, MonoString* k, float mn, float mx, float d) { A->menu_slider(U8(l), U8(k), mn, mx, d); }
 static void ic_menu_choice(MonoString* l, MonoString* k, const float* values, MonoString* labels_nl, int n, float d) {
@@ -124,7 +137,8 @@ static void* ic_module_base(void* addr) { Dl_info di{}; return dladdr(addr, &di)
 // One managed per-frame callback (runs on the game's main thread, which Mono already knows).
 static void (*g_managed_frame)() = nullptr;
 static void ic_on_frame(void* fp) { g_managed_frame = (void (*)())fp; }
-static void frame() { if (g_managed_frame) g_managed_frame(); }
+static void cs_frame();
+static void frame() { cs_frame(); if (g_managed_frame) g_managed_frame(); }
 
 // ---- Dobby-compatible exports for BepInEx (DllImport "dobby" resolves to this library) ----
 // Our engine patches at hook time, so Prepare installs the hook and Commit does nothing.
@@ -178,6 +192,78 @@ extern "C" __attribute__((visibility("default"))) int DobbyDestroy(void* target)
     return ok ? 0 : -1;
 }
 
+// ------------------------------------------------------------------ the C# start, alongside the game
+// The C# start (Harmony, the arm64 fix-up, BepInEx's preloader: ~1.4 s on the Quest) used to run inside il2cpp_init, the
+// game waiting for it. It now runs on a thread of its own while the game goes on starting. The one thing that has to
+// be ready in time is BepInEx's chainloader, which starts the plugins at the game's first scene change: BepInEx
+// watches for it by hooking il2cpp_runtime_invoke. We hook it here instead (before the game goes on, so it can't be
+// missed), and the C# side tells BepInEx not to (Entry.NoDetour). At the first scene change, on the game's thread:
+// wait for the C# start if it isn't done, then start the chainloader just as BepInEx would (Entry.RunChainloader).
+// config.ini loader.parallel_start = false: the old way, all of it inside il2cpp_init.
+static std::mutex cs_mu;
+static std::condition_variable cs_cv;
+static bool cs_done = false;
+static MonoMethod* cs_entry = nullptr;
+static MonoMethod* cs_chainloader = nullptr;
+static MonoDomain* cs_domain = nullptr;
+static double cs_t0 = 0;
+static std::atomic<bool> cs_scene{false};
+static void* (*o_runtime_invoke)(const MethodInfo*, void*, void**, void**) = nullptr;
+static const char* (*p_method_get_name)(const MethodInfo*) = nullptr;
+
+static bool run_entry() {
+    MonoObject* exc = nullptr;
+    mono_runtime_invoke(cs_entry, nullptr, nullptr, &exc);
+    if (exc) { MonoObject* e2 = nullptr; MonoString* s = mono_object_to_string(exc, &e2); char* c = s ? mono_string_to_utf8(s) : nullptr;
+               A->log("dotnet_host: Start threw: %s", c ? c : "?"); if (c) mono_free(c); return false; }
+    return true;
+}
+static void* cs_thread(void*) {
+    mono_thread_attach(cs_domain);
+    run_entry();
+    A->log("dotnet_host: C# start done alongside the game (%.2f s)", now() - cs_t0);
+    { std::lock_guard<std::mutex> l(cs_mu); cs_done = true; }
+    cs_cv.notify_all();
+    return nullptr;
+}
+static std::atomic<bool> cs_pending{false};   // the first scene came before the C# start was done
+static double cs_scene_at = 0;
+static void run_chainloader() {
+    if (!cs_chainloader) return;
+    MonoObject* e = nullptr;
+    mono_runtime_invoke(cs_chainloader, nullptr, nullptr, &e);
+    if (e) A->log("dotnet_host: RunChainloader threw");
+}
+static void* h_runtime_invoke(const MethodInfo* m, void* obj, void** params, void** exc) {
+    if (!cs_scene.load(std::memory_order_relaxed) && p_method_get_name) {
+        const char* n = p_method_get_name(m);
+        if (n && !strcmp(n, "Internal_ActiveSceneChanged") && !cs_scene.exchange(true)) {
+            bool done; { std::lock_guard<std::mutex> l(cs_mu); done = cs_done; }
+            if (done) run_chainloader();
+            else if (A->cfg_bool("loader.plugins_wait", true)) {   // default: the first scene waits for the plugins, as BepInEx itself does
+                double t = now();
+                { std::unique_lock<std::mutex> l(cs_mu);
+                  if (!cs_cv.wait_for(l, std::chrono::seconds(60), [] { return cs_done; })) A->log("dotnet_host: the C# start is still running after 60 s: plugins won't load"); }
+                A->log("dotnet_host: the first scene waited %.2f s for the C# start", now() - t);
+                if (cs_done) run_chainloader();
+            } else {
+                // the game goes on: the plugins start on the first frame after the C# start is done (cs_frame)
+                cs_scene_at = now();
+                cs_pending = true;
+            }
+        }
+    }
+    return o_runtime_invoke(m, obj, params, exc);
+}
+// every frame, on the game's thread: the plugins, once the C# start is done, if the first scene didn't wait for it
+static void cs_frame() {
+    if (!cs_pending.load(std::memory_order_relaxed)) return;
+    { std::lock_guard<std::mutex> l(cs_mu); if (!cs_done) return; }
+    cs_pending = false;
+    A->log("dotnet_host: plugins start %.2f s after the first scene (it didn't wait for them)", now() - cs_scene_at);
+    run_chainloader();
+}
+
 #define SYM(x) x = (decltype(x))dlsym(h, #x); if (!x) { A->log("dotnet_host: missing %s", #x); return false; }
 static bool start() {
     { FILE* f = fopen("/proc/self/cmdline", "r"); char b[256] = {}; if (f) { fread(b, 1, sizeof b - 1, f); fclose(f); } g_pkg = b; }
@@ -212,7 +298,7 @@ static bool start() {
     SYM(monovm_initialize) SYM(mono_jit_init) SYM(mono_domain_assembly_open) SYM(mono_assembly_get_image)
     SYM(mono_class_from_name) SYM(mono_class_get_method_from_name) SYM(mono_runtime_invoke)
     SYM(mono_add_internal_call) SYM(mono_string_to_utf8) SYM(mono_free) SYM(mono_object_to_string)
-    SYM(mono_set_signal_chaining) SYM(mono_string_new_utf16) SYM(mono_domain_get)
+    SYM(mono_set_signal_chaining) SYM(mono_string_new_utf16) SYM(mono_domain_get) SYM(mono_thread_attach)
 
     std::string tpa = native + "/System.Private.CoreLib.dll";
     for (auto& n : list(lib, ".dll")) tpa += ":" + lib + "/" + n;
@@ -275,19 +361,44 @@ static bool start() {
         {"Notify", (void*)ic_notify}, {"Hand", (void*)ic_hand}, {"MenuToggle", (void*)ic_menu_toggle},
         {"MenuSlider", (void*)ic_menu_slider}, {"MenuChoice", (void*)ic_menu_choice}, {"MenuButton", (void*)ic_menu_button},
         {"PatchReturn", (void*)ic_patch_return}, {"PatchReturnFloat", (void*)ic_patch_return_float}, {"Unpatch", (void*)ic_unpatch},
+        {"FirstStart", (void*)ic_first_start}, {"FirstStartDone", (void*)ic_first_start_done},
+        {"StartupPanel", (void*)ic_startup_panel}, {"RestartGame", (void*)ic_restart_game},
     };
     for (auto& ic : ics) mono_add_internal_call((std::string("H3Mod.Native::") + ic.n).c_str(), ic.f);
     A->on_frame(frame);
+    firstrun::maybe_preview();
 
     MonoAssembly* as = mono_domain_assembly_open(dom, (managed + "/H3Mod.Host.dll").c_str());
     if (!as) { A->log("dotnet_host: can't open H3Mod.Host.dll"); return false; }
     MonoClass* k = mono_class_from_name(mono_assembly_get_image(as), "H3Mod", "Entry");
     MonoMethod* m = k ? mono_class_get_method_from_name(k, "Start", 0) : nullptr;
     if (!m) { A->log("dotnet_host: no H3Mod.Entry.Start()"); return false; }
-    MonoObject* exc = nullptr;
-    mono_runtime_invoke(m, nullptr, nullptr, &exc);
-    if (exc) { MonoObject* e2 = nullptr; MonoString* s = mono_object_to_string(exc, &e2); char* c = s ? mono_string_to_utf8(s) : nullptr;
-               A->log("dotnet_host: Start threw: %s", c ? c : "?"); if (c) mono_free(c); return false; }
+    cs_entry = m;
+    cs_domain = dom;
+    // the parallel start: the runtime_invoke watch first (the game can't reach its first scene before we return)
+    cs_chainloader = mono_class_get_method_from_name(k, "RunChainloader", 0);
+    void* gl = dlopen("libil2cpp.so", RTLD_NOW | RTLD_NOLOAD);
+    void* ri = gl ? dlsym(gl, "il2cpp_runtime_invoke") : nullptr;
+    p_method_get_name = gl ? (decltype(p_method_get_name))dlsym(gl, "il2cpp_method_get_name") : nullptr;
+    bool parallel = A->cfg_bool("loader.parallel_start", true) && cs_chainloader && ri && p_method_get_name
+                    && A->hook(follow_branches(ri), (void*)h_runtime_invoke, (void**)&o_runtime_invoke);   // the export is a lone "b"
+    if (parallel) {
+        setenv("H3MOD_PARALLEL_START", "1", 1);   // Entry: BepInEx mustn't hook runtime_invoke itself
+        firstrun::setup_panel();                   // the panel's hooks on the game's thread, before the game goes on
+        cs_t0 = t0;
+        pthread_t th;
+        pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 8 << 20);
+        if (pthread_create(&th, &at, cs_thread, nullptr) == 0) {
+            pthread_detach(th);
+            A->log("dotnet_host: C# start runs alongside the game (%.2f s in il2cpp_init)", now() - t0);
+            return true;
+        }
+        A->log("dotnet_host: no thread for the C# start: it runs here");
+        unsetenv("H3MOD_PARALLEL_START");
+    } else A->log("dotnet_host: C# start inside il2cpp_init (%s)", !A->cfg_bool("loader.parallel_start", true) ? "loader.parallel_start = false"
+                  : !cs_chainloader ? "no RunChainloader" : !gl ? "libil2cpp.so not found" : !ri || !p_method_get_name ? "il2cpp exports missing" : "runtime_invoke can't be hooked");
+    if (!run_entry()) return false;
+    { std::lock_guard<std::mutex> l(cs_mu); cs_done = true; }
     A->log("dotnet_host: C# entry ran (%.2f s total)", now() - t0);
     return true;
 }

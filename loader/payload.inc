@@ -130,6 +130,8 @@ static void install(const std::string& files) {
                 (p.compare(0, 16, "BepInEx/plugins/") == 0 || (p.compare(0, 5, "mods/") == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".so") == 0));
             if (!removable || std::find(now.begin(), now.end(), p) != now.end()) continue;
             if (unlink((files + "/" + p).c_str()) == 0) { removed++; LOG("payload: removed %s", p.c_str()); }
+            // turned off when it was removed: its kept-out copy goes too (or the bridge would put it back)
+            if (unlink((files + "/condiment_off/" + p).c_str()) == 0) { removed++; LOG("payload: removed %s (it was off)", p.c_str()); }
         }
         fclose(f);
     }

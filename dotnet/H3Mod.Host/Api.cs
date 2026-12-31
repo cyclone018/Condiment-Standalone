@@ -28,6 +28,11 @@ namespace H3Mod {
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern bool PatchReturn(IntPtr code, int value);
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern bool PatchReturnFloat(IntPtr code, float value);
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern bool Unpatch(IntPtr code);
+        /// <summary>First start of a game version: hold the game on its first screen with this step shown (loader api v4;
+        /// false on an older loader).</summary>
+        [MethodImpl(MethodImplOptions.InternalCall)] public static extern bool FirstStart(string step);
+        /// <summary>Ends FirstStart: ok = "Done!" and the game restarts; otherwise the message, then the game runs unmodded.</summary>
+        [MethodImpl(MethodImplOptions.InternalCall)] public static extern void FirstStartDone(bool ok, string message);
     }
 
     public enum Key { Primary = 0, Secondary = 1, Stick = 3, Trigger = 4, Grip = 5, Menu = 6 }   // A/X = Primary, B/Y = Secondary
@@ -136,7 +141,10 @@ namespace H3Mod {
         public static IntPtr HandPtr(Hand h) => Native.Hand((int)h);
 
         /// <summary>Condiment Standalone's version (the VERSION file), e.g. "0.1.0".</summary>
-        public static string Version => typeof(Game).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
+        public static string Version =>
+            (typeof(Game).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false) is { Length: > 0 } a
+                ? ((System.Reflection.AssemblyInformationalVersionAttribute)a[0]).InformationalVersion.Split('+')[0] : null)
+            ?? (typeof(Game).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?");
 
         /// <summary>Native code address of a wrapped game method.</summary>
         public static unsafe IntPtr Code(MethodBase wrapped) {

@@ -8,11 +8,15 @@
 //     logs/                  loader.log and BepInEx's LogOutput.log, copied while they change
 //     logs/previous/         the same from the run before
 //     config/<path>          the settings files (BepInEx/config/*.cfg, mods/config.ini), copied while they change
+//     installed.txt          every mod file in the game at this start, "path<TAB>size<TAB>on|off" (off = kept out),
+//                            so the patcher can show the ones it didn't put there
 //   patcher -> game
 //     safe_mode              start once without any mod (the file is removed when it's used)
 //     off.txt                files to keep out of the game, one path under files/ per line (BepInEx/plugins/...,
 //                            mods/x.so): moved to files/condiment_off/ before the mods load, and back when unlisted
+//     game_off.txt           the same, written by the game itself (Condiment's settings page on the main menu)
 //     edits/<path>           a settings file the player changed in the patcher, put in place before the mods load
+//     remove.txt             mod files to delete from the game, one path per line (removed when it's used)
 //
 // Nothing here can reach outside files/BepInEx/plugins, files/BepInEx/config and files/mods.
 namespace bridge {
@@ -82,7 +86,9 @@ static void list_files(const std::string& root, const std::string& rel, std::vec
 /** off.txt: listed files out of the game, the ones no longer listed back in */
 static void apply_off() {
     std::vector<std::string> want;
-    if (FILE* f = fopen((g_dir + "/off.txt").c_str(), "r")) {
+    // off.txt is the patcher's; game_off.txt the game's own (Condiment's settings page on the main menu)
+    for (const char* list : {"/off.txt", "/game_off.txt"})
+    if (FILE* f = fopen((g_dir + list).c_str(), "r")) {
         char line[1024];
         while (fgets(line, sizeof line, f)) {
             std::string p = line;
@@ -107,6 +113,50 @@ static void apply_off() {
     g_off = 0;
     for (auto& p : want) if (exists(off + "/" + p)) g_off++;
     if (out || back || g_off) LOG("bridge: %d file(s) kept out of the game (%d taken out now, %d put back)", g_off, out, back);
+}
+
+/** remove.txt: mod files the player removed in the patcher (ones it didn't add itself) */
+static void apply_remove() {
+    std::string list = g_dir + "/remove.txt";
+    FILE* f = fopen(list.c_str(), "r");
+    if (!f) return;
+    char line[1024]; int n = 0;
+    while (fgets(line, sizeof line, f)) {
+        std::string p = line;
+        while (!p.empty() && (p.back() == '\n' || p.back() == '\r' || p.back() == ' ')) p.pop_back();
+        if (!allowed(p) || p.compare(0, 15, "BepInEx/config/") == 0) continue;
+        for (const std::string& at : {g_files + "/" + p, g_files + "/condiment_off/" + p})
+            if (exists(at) && unlink(at.c_str()) == 0) { n++; LOG("bridge: removed %s (asked for in the patcher)", p.c_str()); }
+    }
+    fclose(f);
+    unlink(list.c_str());
+    if (n) LOG("bridge: %d file(s) removed", n);
+}
+
+/** installed.txt: the mod files in the game now (plugins, native mods), and the ones kept out */
+static void write_installed() {
+    std::string tmp = g_dir + "/installed.txt.part";
+    FILE* f = fopen(tmp.c_str(), "w");
+    if (!f) return;
+    auto put = [&](const std::string& root, const char* state) {
+        std::vector<std::string> l;
+        list_files(root, "BepInEx/plugins", l);
+        list_files(root, "mods", l);
+        std::sort(l.begin(), l.end());
+        for (auto& p : l) {
+            bool so = p.size() > 3 && p.compare(p.size() - 3, 3, ".so") == 0;
+            bool dll = p.size() > 4 && p.compare(p.size() - 4, 4, ".dll") == 0;
+            if (p.compare(0, 5, "mods/") == 0 ? !so || p.find('/', 5) != std::string::npos : !dll) continue;
+            struct stat st{};
+            if (stat((root + "/" + p).c_str(), &st) != 0) continue;
+            fprintf(f, "%s\t%lld\t%s\n", p.c_str(), (long long)st.st_size, state);
+        }
+    };
+    put(g_files, "on");
+    put(g_files + "/condiment_off", "off");
+    fclose(f);
+    share(tmp);
+    rename(tmp.c_str(), (g_dir + "/installed.txt").c_str());
 }
 
 /** edits/: settings files changed in the patcher go in place */
@@ -184,8 +234,10 @@ void start(const std::string& pkg, const std::string& files) {
     }
     std::string flag = g_dir + "/safe_mode";
     if (exists(flag)) { safe = true; unlink(flag.c_str()); LOG("bridge: SAFE MODE, this start loads no mods (asked for in the patcher)"); }
+    apply_remove();
     apply_off();
     apply_edits();
+    write_installed();
     write_status();
     pthread_t t;
     pthread_create(&t, nullptr, heartbeat, nullptr);

@@ -101,13 +101,16 @@ namespace H3Mod {
 
         // ---- Harmony: give Il2CppInterop these addresses ----
         public static void Patch(Harmony h) {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             var asm = typeof(Il2CppInterop.Runtime.IL2CPP).Assembly;
             var helpers = asm.GetType("Il2CppInterop.Runtime.Injection.InjectorHelpers", true);
 
             // it looks for GameAssembly.dll/.so/.dylib among the process modules
             var lambda = helpers.GetNestedTypes(BindingFlags.NonPublic).SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
-                .First(m => m.GetMethodBody() != null && PatchProcessor.GetOriginalInstructions(m).Any(i => i.operand as string == "GameAssembly.so"));
+                .First(m => HasString(m, "GameAssembly.so"));
+            Native.Log($"[timing] arm64 patch: lambda found in {sw.ElapsedMilliseconds} ms"); sw.Restart();
             h.Patch(lambda, transpiler: new HarmonyMethod(typeof(Arm64Il2Cpp), nameof(ModuleNameTranspiler)));
+            Native.Log($"[timing] arm64 patch: first patch (Harmony warms up) {sw.ElapsedMilliseconds} ms"); sw.Restart();
 
             var map = new Dictionary<string, string> {
                 ["Class_FromIl2CppType_Hook"] = "Class::FromIl2CppType",
@@ -121,10 +124,22 @@ namespace H3Mod {
                 h.Patch(m, prefix: new HarmonyMethod(typeof(Arm64Il2Cpp).GetMethod(nameof(FindTargetPrefix), BindingFlags.NonPublic | BindingFlags.Static)));
                 Targets[m.DeclaringType] = name;
             }
+            Native.Log($"[timing] arm64 patch: 5 hook finders {sw.ElapsedMilliseconds} ms"); sw.Restart();
             h.Patch(AccessTools.Method(helpers, "FindClassInit"),
                     prefix: new HarmonyMethod(typeof(Arm64Il2Cpp).GetMethod(nameof(FindClassInitPrefix), BindingFlags.NonPublic | BindingFlags.Static)));
         }
         static readonly Dictionary<Type, string> Targets = new();
+        // Does the method load this string (ldstr)? Reads the raw IL: decoding every method with Harmony took ~100 ms.
+        static bool HasString(MethodInfo m, string s) {
+            byte[] il;
+            try { il = m.GetMethodBody()?.GetILAsByteArray(); } catch { return false; }
+            if (il == null) return false;
+            for (int i = 0; i + 4 < il.Length; i++) {
+                if (il[i] != 0x72 || il[i + 4] != 0x70) continue;          // ldstr <user-string token 0x70xxxxxx>
+                try { if (m.Module.ResolveString(BitConverter.ToInt32(il, i + 1)) == s) return true; } catch { }
+            }
+            return false;
+        }
 
         static IEnumerable<CodeInstruction> ModuleNameTranspiler(IEnumerable<CodeInstruction> ins) {
             foreach (var i in ins) {

@@ -353,9 +353,16 @@ static bool api_button_down(int key, int hand) {
 }
 // A status line under the version text on the main menu and wrist menu (version_tag.inc), set with notify(2, msg):
 // e.g. "preparing mods" on the first start of a game version. "" clears it.
+// notify(3, msg): the plugin line under that ("N Plugins loaded.  A, B (RT)", from H3Mod.Host's Startup).
 static std::mutex g_status_mu;
-static std::string g_status;
+static std::string g_status, g_plugins;
 static void api_notify(int hand, const char* msg) {
+    if (hand == 3) {
+        std::lock_guard<std::mutex> lock(g_status_mu);
+        g_plugins = msg ? msg : "";
+        LOG("plugin line: %s", g_plugins.c_str());
+        return;
+    }
     if (hand == 2) {
         std::lock_guard<std::mutex> lock(g_status_mu);
         g_status = msg ? msg : "";
@@ -658,9 +665,32 @@ static void import_saves(const std::string& files) {
 #include "bridge.inc"
 
 // ----------------------------------------------------------- entry point ---
+// Android/data/<pkg> and Android/obb/<pkg> are made by Android when the app first asks for them: an app can't make
+// them itself. Right after the game is installed (the patcher starts it at once) they don't exist yet when the
+// loader runs, so every file of the payload would fail. Asking for them here makes them.
+static void ensure_app_dirs(JavaVM* vm) {
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK || !env) return;
+    jclass at = env->FindClass("android/app/ActivityThread");
+    jmethodID cur = at ? env->GetStaticMethodID(at, "currentApplication", "()Landroid/app/Application;") : nullptr;
+    jobject app = cur ? env->CallStaticObjectMethod(at, cur) : nullptr;
+    if (app) {
+        jclass ctx = env->FindClass("android/content/Context");
+        jobject ext = env->CallObjectMethod(app, env->GetMethodID(ctx, "getExternalFilesDir", "(Ljava/lang/String;)Ljava/io/File;"), (jstring) nullptr);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        jobject obb = env->CallObjectMethod(app, env->GetMethodID(ctx, "getObbDir", "()Ljava/io/File;"));
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (ext) env->DeleteLocalRef(ext);
+        if (obb) env->DeleteLocalRef(obb);
+        env->DeleteLocalRef(app);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     FILE* f = fopen("/proc/self/cmdline", "r");
     if (f) { char b[256] = {}; fread(b, 1, sizeof b - 1, f); fclose(f); if (b[0]) g_pkg = b; }
+    ensure_app_dirs(vm);
     std::string files = "/sdcard/Android/data/" + g_pkg + "/files";
     g_ext_dir = files + "/mods";
     mkdir(files.c_str(), 0770);
