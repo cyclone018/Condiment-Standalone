@@ -1,6 +1,9 @@
-<p align="center"><img src="patcher/art/icon-512.png" width="140" alt="Condiment Standalone icon: a mustard squeeze bottle"></p>
-
-<h1 align="center">Condiment Standalone</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
+    <img src="docs/images/logo-light.png" width="560" alt="Condiment Standalone">
+  </picture>
+</h1>
 
 <p align="center">
   <b>Mods for Hot Dogs, Horseshoes &amp; Hand Grenades 2 on Meta Quest. No PC needed.</b>
