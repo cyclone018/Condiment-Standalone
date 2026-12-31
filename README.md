@@ -34,7 +34,7 @@ Il2CppInterop) and native C++ mods inside the Quest build of the game.
 > **The first patch replaces the store game, which deletes its saves.** Back them up first:
 > [Saves and Backups](https://github.com/cyclone018/Condiment-Standalone/wiki/Saves-and-Backups).
 
-## Everything else is in the wiki
+## Check the Wiki For More Information
 
 | | |
 |---|---|
