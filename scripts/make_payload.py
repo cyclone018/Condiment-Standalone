@@ -28,6 +28,8 @@ if os.environ.get("INCLUDE_INTEROP") == "1":   # your own wrappers (game-derived
 add("host/BepInEx.cfg", "BepInEx/config")
 add("out/mods/*.so", "mods")
 add("config.ini" if os.path.exists("config.ini") else "config.example.ini", "mods", name="config.ini")
+# Condiment's main menu parts: the fresh build, else the prebuilt copy (official builds have no game wrappers)
+add("out/menu/CondimentMenu.dll" if os.path.exists("out/menu/CondimentMenu.dll") else "menu/prebuilt/CondimentMenu.dll", "BepInEx/plugins")
 for p in sorted(glob.glob("plugins/*/")):
     add(f"out/plugins/{os.path.basename(p.rstrip('/'))}.dll", "BepInEx/plugins")
 

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Condiment's main menu parts (logo, settings button and page): part of the loader, built by build.sh. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableSourceLink>false</EnableSourceLink>
+    <PathMap>$(MSBuildThisFileDirectory)=/build/</PathMap>
+    <Root>$(MSBuildThisFileDirectory)../../</Root>
+    <Core>$(Root)tools/dl/bepinex/BepInEx/core/</Core>
+    <Interop>$(Root)work/interop/</Interop>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Core)BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Core)Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Interop)Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(Interop)UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="$(Interop)Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(Interop)Il2CppFootlong.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="condiment-menu-logo.png" LogicalName="condiment-menu-logo.png" />
+    <EmbeddedResource Include="condiment-mark-white.png" LogicalName="condiment-mark-white.png" />
+    <EmbeddedResource Include="condiment-about.png" LogicalName="condiment-about.png" />
+  </ItemGroup>
+</Project>
