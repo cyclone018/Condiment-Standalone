@@ -83,6 +83,67 @@ final class Bridge {
         return tmp.renameTo(f);
     }
 
+    // ------------------------------------------------------------ mod files in the game
+    /** A mod file in the game, from installed.txt (the loader writes it each start): path under files/. */
+    static final class GameFile {
+        String path; long size; boolean off;
+        /** what a player thinks of as one mod: its plugin folder, or the file */
+        String group() {
+            if (path.startsWith("BepInEx/plugins/")) { int s = path.indexOf('/', 16); return s > 0 ? path.substring(0, s) : path; }
+            return path;
+        }
+    }
+    static List<GameFile> installed() {
+        List<GameFile> l = new ArrayList<>();
+        File f = new File(DIR, "installed.txt");
+        if (!f.isFile()) return l;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                String[] p = line.split("\t");
+                if (p.length < 3 || !(p[0].startsWith("BepInEx/plugins/") || p[0].startsWith("mods/")) || p[0].contains("..")) continue;
+                GameFile g = new GameFile();
+                g.path = p[0]; g.off = "off".equals(p[2]);
+                try { g.size = Long.parseLong(p[1]); } catch (NumberFormatException e) { continue; }
+                l.add(g);
+            }
+        } catch (IOException ignored) { }
+        return l;
+    }
+    /** when the game last said what it has, or 0 */
+    static long installedAt() { return new File(DIR, "installed.txt").lastModified(); }
+
+    /** mod files for the loader to delete at the next game start (ones the patcher didn't put there) */
+    static boolean writeRemove(List<String> paths) {
+        if (!ensure()) return false;
+        java.util.Set<String> all = new java.util.TreeSet<>(removePending());
+        all.addAll(paths);
+        File f = new File(DIR, "remove.txt"), tmp = new File(DIR, "remove.txt.part");
+        try (OutputStream o = new FileOutputStream(tmp)) { for (String p : all) o.write((p + "\n").getBytes("UTF-8")); }
+        catch (IOException e) { return false; }
+        share(tmp); f.delete();
+        return tmp.renameTo(f);
+    }
+    /** takes paths back off remove.txt (the player added that mod again) */
+    static void unremove(java.util.Collection<String> paths) {
+        java.util.Set<String> all = removePending();
+        if (!all.removeAll(paths)) return;
+        File f = new File(DIR, "remove.txt");
+        if (all.isEmpty()) { f.delete(); return; }
+        File tmp = new File(DIR, "remove.txt.part");
+        try (OutputStream o = new FileOutputStream(tmp)) { for (String p : all) o.write((p + "\n").getBytes("UTF-8")); }
+        catch (IOException e) { return; }
+        share(tmp); f.delete(); tmp.renameTo(f);
+    }
+    static java.util.Set<String> removePending() {
+        java.util.Set<String> s = new java.util.TreeSet<>();
+        File f = new File(DIR, "remove.txt");
+        if (!f.isFile()) return s;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            for (String line; (line = in.readLine()) != null; ) if (!line.trim().isEmpty()) s.add(line.trim());
+        } catch (IOException ignored) { }
+        return s;
+    }
+
     // ------------------------------------------------------------ settings
     static final Pattern SETTINGS = Pattern.compile("^(BepInEx/config/[^/]+\\.cfg|mods/config\\.ini)$");
 

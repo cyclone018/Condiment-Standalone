@@ -210,12 +210,14 @@ final class ModsUi {
         List<File> files = UserMods.list(a);
         Set<String> off = UserMods.off(a);
         int offN = 0; for (File f : files) if (off.contains(f.getName())) offN++;
-        top.addView(line(files.size() + " mod(s)" + (offN > 0 ? ", " + offN + " turned off" : "") + ". Turning one off or on takes effect the next time the game starts.", 15, GREY),
+        Map<String, List<Bridge.GameFile>> others = gameOnly(files);
+        for (String g : others.keySet()) if (off.contains(UserMods.GAME + g)) offN++;
+        top.addView(line((files.size() + others.size()) + " mod(s)" + (offN > 0 ? ", " + offN + " turned off" : "") + ". Turning one off or on takes effect the next time the game starts.", 15, GREY),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button sets = Ui.flat(a, "Mod sets...", Ui.TEAL); sets.setOnClickListener(v -> modSets());
         top.addView(sets);
         list.addView(top);
-        if (files.isEmpty()) { note("None yet. Find mods under Browse or RETUBED, or add your own BepInEx plugins (.dll), native mods (.so) or mod zips."); return; }
+        if (files.isEmpty() && others.isEmpty()) { note("None yet. Find mods under Browse or RETUBED, or add your own BepInEx plugins (.dll), native mods (.so) or mod zips."); return; }
         Map<String, ModRepo.Record> recs = ModRepo.records(a);
         for (File f : files) {
             ModRepo.Record rec = recs.get(f.getName());
@@ -246,6 +248,78 @@ final class ModsUi {
             r.setOnClickListener(v -> { if (m != null) open = m; else openFile = f.getName(); show(); scroll.scrollTo(0, 0); });
             list.addView(r);
         }
+        if (!others.isEmpty()) gameOnlySection(others, off);
+    }
+
+    // mods in the game that the patcher didn't put there (copied in by hand, or Condiment's own) ----------------------
+    static final String HOST = "mods/dotnet_host.so";
+
+    /** the game's mod files (installed.txt) that none of the patcher's mods account for, by plugin folder or file */
+    Map<String, List<Bridge.GameFile>> gameOnly(List<File> files) {
+        Set<String> ours = new HashSet<>();
+        for (File f : files) for (String d : UserMods.destinations(f)) ours.add(d.toLowerCase(Locale.ROOT));
+        Set<String> leaving = Bridge.removePending();
+        Map<String, List<Bridge.GameFile>> m = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Bridge.GameFile g : Bridge.installed()) {
+            if (ours.contains(g.path.toLowerCase(Locale.ROOT)) || leaving.contains(g.path)) continue;
+            m.computeIfAbsent(g.group(), k -> new ArrayList<>()).add(g);
+        }
+        // a plugin folder that's partly the patcher's (a mod zip with extra files) is the patcher's
+        for (java.util.Iterator<String> it = m.keySet().iterator(); it.hasNext(); ) {
+            String g = it.next();
+            for (String o : ours) if (o.startsWith(g.toLowerCase(Locale.ROOT) + "/")) { it.remove(); break; }
+        }
+        return m;
+    }
+
+    void gameOnlySection(Map<String, List<Bridge.GameFile>> others, Set<String> off) {
+        TextView h = line("Also in the game", 18, Color.WHITE); h.setTypeface(Ui.condensed()); h.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 2));
+        list.addView(h);
+        long at = Bridge.installedAt();
+        note("Mods the patcher didn't add: copied in another way, or part of Condiment. As of the game's last start"
+                + (at > 0 ? " (" + Bridge.ago(at / 1000) + ")" : "") + ".");
+        for (Map.Entry<String, List<Bridge.GameFile>> e : others.entrySet()) {
+            String group = e.getKey(); List<Bridge.GameFile> fs = e.getValue();
+            String last = group.substring(group.lastIndexOf('/') + 1);
+            String name = last.replaceAll("(?i)\\.(dll|so)$", "");
+            if (!matchesText(name + " " + group)) continue;
+            boolean condiment = group.equalsIgnoreCase(HOST);
+            boolean isOff = off.contains(UserMods.GAME + group);
+            long size = 0; for (Bridge.GameFile g : fs) size += g.size;
+            LinearLayout r = card();
+            addIcon(r, "", name);
+            LinearLayout info = new LinearLayout(a); info.setOrientation(LinearLayout.VERTICAL);
+            TextView t = line(condiment ? "Condiment (runs BepInEx and the plugins)" : name, 17, isOff ? GREY : Color.WHITE); t.setTypeface(Typeface.DEFAULT_BOLD);
+            info.addView(t);
+            String kind = group.startsWith("mods/") ? "native mod" : "plugin";
+            info.addView(line(group + "  ·  " + kind + (fs.size() > 1 ? ", " + fs.size() + " files" : "") + ", " + ModRepo.kb(size)
+                    + "  ·  " + (condiment ? "part of Condiment" : "not added in the patcher"), 14, GREY));
+            if (isOff) info.addView(line(fs.get(0).off ? "Off: kept out of the game." : "Off from the next time the game starts.", 14, GREY));
+            r.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (!condiment) {
+                Button toggle = Ui.flat(a, isOff ? "Turn on" : "Turn off", isOff ? Ui.RELISH : Ui.STEEL);
+                toggle.setOnClickListener(v -> {
+                    UserMods.turn(a, UserMods.GAME + group, isOff);
+                    a.say((isOff ? "Turned on " : "Turned off ") + name + ": from the next time the game starts.");
+                    show();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.rightMargin = Ui.dp(a, 8);
+                r.addView(toggle, lp);
+                Button rm = Ui.flat(a, "Remove", Ui.STEEL); Ui.enable(rm, !a.busy);
+                rm.setOnClickListener(v -> Ui.confirm(a, "Remove " + name + "?",
+                        "It's deleted from the game the next time the game starts" + (fs.size() > 1 ? " (" + fs.size() + " files in " + group + ")" : "") + ". The patcher has no copy of it.",
+                        "Remove", () -> {
+                            List<String> paths = new ArrayList<>(); for (Bridge.GameFile g : fs) paths.add(g.path);
+                            if (Bridge.writeRemove(paths)) {
+                                Set<String> o = UserMods.off(a); o.remove(UserMods.GAME + group); UserMods.setOff(a, o); UserMods.syncOff(a);
+                                a.say("Removed " + name + ": it comes out of the game the next time the game starts.");
+                            } else a.say("Couldn't reach the game's folder to remove " + name + ".");
+                            show();
+                        }));
+                r.addView(rm);
+            }
+            list.addView(r);
+        }
     }
     boolean matchesText(String s) {
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -272,7 +346,13 @@ final class ModsUi {
             if (other != null && other.needs.contains(rec.key())) users.add(other.name);
         }
         Runnable go = () -> {
-            if (f.delete()) { a.say("Removed " + f.getName() + ". Tap PATCHR (Update game) to take it out of the game."); UserMods.syncOff(a); }
+            List<String> paths = UserMods.destinations(f);   // read before the file goes (a zip's entries)
+            if (f.delete()) {
+                // out of the game at its next start (also when it was off: the kept-out copy goes too), no update needed
+                boolean told = Bridge.writeRemove(paths);
+                UserMods.syncOff(a);
+                a.say("Removed " + f.getName() + (told ? ": it comes out of the game the next time the game starts." : ". Tap PATCHR (Update game) to take it out of the game."));
+            }
             open = null; openFile = null; updateState(); a.refresh();
         };
         String name = rec != null && !rec.name.isEmpty() ? rec.name : f.getName();

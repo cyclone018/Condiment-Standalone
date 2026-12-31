@@ -20,6 +20,15 @@ final class Ui {
                      BLUE = Color.rgb(36, 76, 132), STEEL = Color.rgb(98, 104, 112), TEAL = Color.rgb(20, 96, 142);
 
     static Typeface heavy() { return Typeface.create("sans-serif-black", Typeface.NORMAL); }
+    /** The title font: Fira Sans Compressed Heavy (patcher/fonts, SIL Open Font License), else the heaviest built-in one. */
+    static Typeface title(Context c) {
+        if (title == null) {
+            try { title = Typeface.createFromAsset(c.getAssets(), "fonts/FiraSansCompressed-Heavy.ttf"); }
+            catch (RuntimeException e) { title = heavy(); }
+        }
+        return title;
+    }
+    private static Typeface title;
     static Typeface condensed() { return Typeface.create("sans-serif-condensed", Typeface.BOLD); }
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }

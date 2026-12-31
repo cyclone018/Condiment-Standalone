@@ -163,6 +163,7 @@ final class UserMods {
                 single.put(d, f); ours.add(d);
             }
         }
+        Bridge.unremove(ours);   // a mod removed and added again: it stays
         Set<String> written = new HashSet<>();
         byte[] b = new byte[1 << 16];
         try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)))) {
@@ -215,6 +216,7 @@ final class UserMods {
         return l;
     }
 
+    static final String GAME = "game:";
     static File offFile(Context c) { return new File(c.getFilesDir(), "off_mods.json"); }
     static synchronized Set<String> off(Context c) {
         Set<String> s = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -251,8 +253,18 @@ final class UserMods {
             live.add(f.getName().toLowerCase(Locale.ROOT));
             if (names.contains(f.getName())) paths.addAll(destinations(f));
         }
+        // mods in the game that the patcher didn't add: "game:<plugin folder or file>"
+        Set<String> groups = new HashSet<>();
+        for (Bridge.GameFile g : Bridge.installed()) {
+            groups.add(g.group());
+            if (names.contains(GAME + g.group())) paths.add(g.path);
+        }
         boolean changed = false;   // forget mods that were removed
-        for (Iterator<String> it = names.iterator(); it.hasNext(); ) if (!live.contains(it.next().toLowerCase(Locale.ROOT))) { it.remove(); changed = true; }
+        for (Iterator<String> it = names.iterator(); it.hasNext(); ) {
+            String n = it.next();
+            boolean here = n.startsWith(GAME) ? groups.contains(n.substring(GAME.length())) : live.contains(n.toLowerCase(Locale.ROOT));
+            if (!here) { it.remove(); changed = true; }
+        }
         if (changed) setOff(c, names);
         return Bridge.writeOff(paths);
     }

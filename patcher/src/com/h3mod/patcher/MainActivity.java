@@ -69,18 +69,19 @@ public class MainActivity extends Activity {
         versionTag = text("", 15, Ui.DIM); versionTag.setTypeface(Ui.condensed()); versionTag.setPadding(Ui.dp(this, 18), 0, 0, 0);
         left.addView(versionTag);
         bar.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        LinearLayout brand = new LinearLayout(this); brand.setOrientation(LinearLayout.HORIZONTAL); brand.setGravity(Gravity.CENTER_VERTICAL);
-        int logoId = getResources().getIdentifier("logo", "drawable", getPackageName());
-        if (logoId != 0) {
-            android.widget.ImageView logo = new android.widget.ImageView(this); logo.setImageResource(logoId);
-            brand.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        // the logo (patcher/images/brand.png); the name in text if it can't be read
+        android.graphics.Bitmap logo = null;
+        try (java.io.InputStream in = getAssets().open("brand.png")) { logo = android.graphics.BitmapFactory.decodeStream(in); } catch (Exception ignored) { }
+        if (logo != null) {
+            android.widget.ImageView brand = new android.widget.ImageView(this);
+            brand.setImageBitmap(logo); brand.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            brand.setContentDescription("Condiment Standalone");
+            int h = Ui.dp(this, 54), w = h * logo.getWidth() / logo.getHeight();   // its own shape, never stretched
+            bar.addView(brand, new LinearLayout.LayoutParams(w, h));
+        } else {
+            TextView title = text("CONDIMENT", 34, Color.WHITE); title.setTypeface(Ui.title(this)); title.setGravity(Gravity.CENTER);
+            bar.addView(title);
         }
-        TextView title = text("CONDIMENT", 30, Color.WHITE); title.setTypeface(Ui.heavy()); title.setLetterSpacing(0.06f);
-        title.setPadding(Ui.dp(this, 10), 0, 0, 0);
-        brand.addView(title);
-        TextView sub = text("  STANDALONE", 14, Ui.ACCENT); sub.setTypeface(Ui.condensed()); sub.setLetterSpacing(0.12f);
-        brand.addView(sub);
-        bar.addView(brand);
         LinearLayout chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL); chips.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         onlineChip = Ui.chip(this); gameChip = Ui.chip(this);
         chips.addView(onlineChip);
@@ -375,12 +376,22 @@ public class MainActivity extends Activity {
         to.mkdirs();
         boolean ok = true;
         for (File f : fs) {
+            // the patcher's own bridge folder isn't game content: it may stay and go with the uninstall (the patcher
+            // writes what it needs there again), and Android may refuse to move it
+            if (f.getName().equals(Bridge.DIR.getName())) continue;
             File dst = new File(to, f.getName());
             if (dst.exists()) dst.delete();
-            if (f.renameTo(dst)) say("  moved " + f.getName() + " (" + f.length() / (1024 * 1024) + " MB)");
+            long size = size(f);   // before the move: the old path is empty after it
+            if (f.renameTo(dst)) say("  moved " + f.getName() + " (" + size / (1024 * 1024) + " MB)");
             else { ok = false; say("  couldn't move " + f.getName()); }
         }
         return ok;
+    }
+    static long size(File f) {
+        if (!f.isDirectory()) return f.length();
+        long n = 0; File[] fs = f.listFiles();
+        if (fs != null) for (File x : fs) n += size(x);
+        return n;
     }
     /** After an install (or if the app was closed mid-way): put the game content back. */
     void restoreContent() {
@@ -389,6 +400,7 @@ public class MainActivity extends Activity {
         say("Putting the game content back...");
         if (moveAll(keepDir(), OBB)) say("Game content restored.");
         else say("Some game content couldn't be moved back: it's in " + keepDir());
+        UserMods.syncOff(this);   // the bridge went with the uninstall: tell the new game which mods are off
     }
 
     // ------------------------------------------------------------------ patch
@@ -548,8 +560,8 @@ public class MainActivity extends Activity {
             ModRepo.markApplied(this);
             UserMods.syncOff(this);
             restoreContent();
-            say("First start: the mods unpack, then the game runs unmodded for a few minutes while Condiment prepares");
-            say("the mods for this game version. When the controllers buzz, restart the game: the mods are loaded from then on.");
+            say("The first start after patching takes 2-3 minutes: the game waits on its first screen while Condiment");
+            say("reads this game version, then restarts by itself with your mods loaded.");
             say("If a mod uses the microphone: allow the game's microphone in Settings > Privacy > Microphone (or App permissions).");
             built = null;   // the encrypted build stays, for a reinstall without rebuilding
         } else say("Install didn't finish (" + status + "): " + message);
