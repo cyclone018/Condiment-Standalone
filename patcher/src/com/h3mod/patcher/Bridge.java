@@ -144,13 +144,16 @@ final class Bridge {
     }
 
     /** Writes the logs (redacted), the installed mod list and the patcher's status into a zip. */
-    static int writeLogZip(OutputStream out, String about) throws IOException {
+    static int writeLogZip(OutputStream out, String about) throws IOException { return writeLogZip(out, about, Integer.MAX_VALUE); }
+    /** The same, keeping only the last maxChars of each log (for a mod report, which has a size limit). */
+    static int writeLogZip(OutputStream out, String about, int maxChars) throws IOException {
         int n = 0;
         try (ZipOutputStream z = new ZipOutputStream(out)) {
             z.putNextEntry(new ZipEntry("about.txt")); z.write(about.getBytes("UTF-8")); z.closeEntry();
             for (File[] l : logs()) {
                 String text;
                 try (InputStream in = new FileInputStream(l[0])) { text = redact(Updater.read(in, 16 << 20)); }
+                if (text.length() > maxChars) text = "[only the last " + maxChars + " characters]\n" + text.substring(text.length() - maxChars);
                 z.putNextEntry(new ZipEntry(l[1].getPath())); z.write(text.getBytes("UTF-8")); z.closeEntry(); n++;
             }
             File st = new File(DIR, "status.json");

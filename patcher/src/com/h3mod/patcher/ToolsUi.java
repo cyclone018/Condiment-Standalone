@@ -60,6 +60,12 @@ final class ToolsUi {
             button("Show the loader log", Ui.STEEL, v -> { showingLog = "loader.log"; show(); }),
             button("Save logs to a file...", Ui.TEAL, v -> create(SAVE_LOGS, "condiment-logs-" + Bridge.stamp() + ".zip")));
 
+        heading("Problems and reports");
+        text("Something wrong with the patcher, the loader or the game with mods? Send a report, with your logs if you like. "
+                + "To report one mod, use Report mod... on its page. My reports shows what you've sent and what's happened to it.", GREY);
+        row(button("Report a problem...", Ui.TEAL, v -> a.reports.form(null, a.toolsPage)),
+            button("My reports", Ui.STEEL, v -> a.reports.list(a.toolsPage)));
+
         heading("Back up");
         text("Your mods, which are on, your mod sets, your repositories and your mods' settings, in one zip. Restore puts them back, e.g. after reinstalling the patcher.", GREY);
         row(button("Back up...", Ui.TEAL, v -> create(BACKUP, "condiment-backup-" + Bridge.stamp() + ".zip")),

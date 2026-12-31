@@ -31,8 +31,8 @@ public class MainActivity extends Activity {
 
     TextView status, log, onlineChip, gameChip, versionTag;
     Ui.Tile patch, launch, updateSelf, modsTile, logTile, helpTile, toolsTile, settingsTile;
-    android.widget.FrameLayout pages; android.view.View home, modsPage, logPage, toolsPage, settingsPage, backButton;
-    ModsUi mods; ToolsUi tools; SettingsUi settings;
+    android.widget.FrameLayout pages; android.view.View home, modsPage, logPage, toolsPage, settingsPage, reportsPage, backButton;
+    ModsUi mods; ToolsUi tools; SettingsUi settings; ReportsUi reports;
     volatile Boolean online;                           // did the start-up check reach GitHub (null: not known yet)
     volatile Updater.Release patcherUpdate;            // a newer patcher on GitHub, if the start-up check found one
     static final String BADGE = " \u25CF";             // the update badge
@@ -129,6 +129,7 @@ public class MainActivity extends Activity {
         mods = new ModsUi(this); modsPage = mods.view;
         tools = new ToolsUi(this); toolsPage = tools.view;
         settings = new SettingsUi(this); settingsPage = settings.view;
+        reports = new ReportsUi(this); reportsPage = reports.view;
 
         // log
         LinearLayout logL = new LinearLayout(this); logL.setOrientation(LinearLayout.VERTICAL);
@@ -142,7 +143,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this); sv.addView(logL);
         logPage = sv;
 
-        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage, toolsPage, settingsPage}) pages.addView(pg);
+        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage, toolsPage, settingsPage, reportsPage}) pages.addView(pg);
         showPage(home);
         setContentView(root);
         try (InputStream in = getAssets().open("payload.zip")) { payloadVersion = Patcher.payloadVersion(in); }
@@ -199,10 +200,11 @@ public class MainActivity extends Activity {
         if (vault.exists() && gameInfo() == null) { built = vault; say("A modded game is ready to install. Tap PATCHR (Install modded game)."); }
     }
     void showPage(android.view.View page) {
-        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage, toolsPage, settingsPage}) pg.setVisibility(pg == page ? View.VISIBLE : View.GONE);
+        for (android.view.View pg : new android.view.View[] {home, modsPage, logPage, toolsPage, settingsPage, reportsPage}) pg.setVisibility(pg == page ? View.VISIBLE : View.GONE);
         if (page == toolsPage) tools.show();
         if (page == settingsPage) { settings.path = null; settings.show(); }
         if (page == modsPage) mods.show();
+        if (page == reportsPage) reports.show();
         backButton.setAlpha(page == home ? 0.35f : 1f);
         if (page == logPage) ui.post(() -> ((ScrollView) logPage).fullScroll(View.FOCUS_DOWN));
     }
@@ -210,6 +212,7 @@ public class MainActivity extends Activity {
         if (modsPage.getVisibility() == View.VISIBLE && mods.back()) return;
         if (toolsPage.getVisibility() == View.VISIBLE && tools.back()) return;
         if (settingsPage.getVisibility() == View.VISIBLE && settings.back()) return;
+        if (reportsPage.getVisibility() == View.VISIBLE) { if (!reports.back()) showPage(reports.returnTo != null ? reports.returnTo : home); return; }
         if (home.getVisibility() != View.VISIBLE) showPage(home); else super.onBackPressed();
     }
     /** Starts the game. */

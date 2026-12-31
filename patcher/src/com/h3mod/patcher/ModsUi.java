@@ -392,6 +392,7 @@ final class ModsUi {
         }
         if (!m.home.isEmpty()) { Button h = Ui.flat(a, "Mod's web page", Ui.TEAL); h.setOnClickListener(v -> browse(m.home)); addButton(buttons, h); }
         Button lp = Ui.flat(a, "List's web page", Ui.TEAL); lp.setOnClickListener(v -> browse(m.source.page)); addButton(buttons, lp);
+        if (!ModRepo.reportsUrl.isEmpty()) { Button rp = Ui.flat(a, "Report mod...", Ui.STEEL); rp.setOnClickListener(v -> a.reports.form(m, a.modsPage)); addButton(buttons, rp); }
         list.addView(buttons);
 
         if (m.blocked != null) section(null, m.blocked, RED);

@@ -73,7 +73,9 @@ final class ModRepo {
             ratings.clear();
             if (text == null) return;
             try {
-                JSONObject mods = new JSONObject(text).getJSONObject("mods");
+                JSONObject root = new JSONObject(text);
+                reportsUrl = https(root.optString("reports", "")).replaceAll("/+$", "");
+                JSONObject mods = root.getJSONObject("mods");
                 for (java.util.Iterator<String> k = mods.keys(); k.hasNext(); ) { String key = k.next(); JSONObject o = mods.optJSONObject(key); if (o != null) ratings.put(key, o); }
             } catch (org.json.JSONException ignored) { }
         }
@@ -91,6 +93,92 @@ final class ModRepo {
                     + "\n\nThis version (" + m.version + ") hasn't been tried yet, and may behave differently.", v, game, tested);
         return new Rating(l, why, v, game, tested);
     }
+
+    // ------------------------------------------------------------ reports (Condiment Reports)
+    /** "Report mod..." on a mod's page and "Report a problem..." in Tools send a report (a kind, a subject, a body and,
+     *  if the player agrees, their redacted game logs) to reports/worker.js in Condiment-Standalone, where Condiment's
+     *  review app picks it up; "My reports" shows each one's status and reply. The inbox's address is
+     *  quest-ratings.json's "reports" field: none there, no reports. */
+    static volatile String reportsUrl = "";
+
+    /** This patcher's random install id: it ties the player's reports together for My reports. Nothing else about them is sent. */
+    static String installId(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences("patcher", 0);
+        String install = p.getString("installId", "");
+        if (!install.matches("[0-9a-f]{32}")) {
+            byte[] b = new byte[16]; new java.security.SecureRandom().nextBytes(b);
+            StringBuilder h = new StringBuilder(); for (byte x : b) h.append(String.format(Locale.ROOT, "%02x", x));
+            install = h.toString(); p.edit().putString("installId", install).apply();
+        }
+        return install;
+    }
+
+    /** POSTs JSON to the inbox and returns its answer. Network: call it off the main thread. */
+    static JSONObject inbox(String path, JSONObject body) throws IOException {
+        if (!reportsUrl.startsWith("https://")) throw new IOException("reports aren't set up");
+        HttpURLConnection h = (HttpURLConnection) new URL(reportsUrl + path).openConnection();
+        try {
+            h.setConnectTimeout(15000); h.setReadTimeout(60000); h.setDoOutput(true); h.setRequestMethod("POST");
+            h.setRequestProperty("User-Agent", "CondimentPatcher"); h.setRequestProperty("Content-Type", "application/json");
+            byte[] out = body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            h.setFixedLengthStreamingMode(out.length);
+            try (OutputStream o = h.getOutputStream()) { o.write(out); }
+            int code = h.getResponseCode();
+            if (code != 200) {
+                String why = "HTTP " + code;
+                try (InputStream e = h.getErrorStream()) { if (e != null) why = new JSONObject(Updater.read(e, 4096)).optString("error", why); } catch (Exception ignored) { }
+                throw new IOException(why);
+            }
+            try (InputStream in = h.getInputStream()) { return new JSONObject(Updater.read(in, 1 << 20)); }
+            catch (org.json.JSONException e) { throw new IOException("the inbox's answer isn't readable"); }
+        } finally { h.disconnect(); }
+    }
+
+    /** Sends a report; m is null for a problem that isn't about one mod. Returns the report's id. */
+    static String sendReport(Context c, Mod m, String kind, String subject, String text, byte[] logs, String game, String patcher) throws IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("kind", kind).put("subject", clip(subject)).put("text", text.length() > 2000 ? text.substring(0, 2000) : text)
+                .put("game", clip(game)).put("patcher", clip(patcher)).put("install", installId(c))
+                .put("diagnosed", true);                 // the form's "I've narrowed it down" tick: Send needs it
+            if (m != null) body.put("mod", m.key()).put("name", clip(m.name)).put("version", clip(m.version)).put("list", m.source.page == null ? "" : m.source.page);
+            if (logs != null) body.put("logs", android.util.Base64.encodeToString(logs, android.util.Base64.NO_WRAP)).put("logs_consent", true);
+        } catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
+        String id = inbox("/v1/report", body).optString("id");
+        // kept here too, so My reports can list it even when the inbox can't be reached
+        try {
+            JSONArray sent = sentReports(c);
+            sent.put(new JSONObject().put("id", id).put("at", System.currentTimeMillis()).put("kind", kind).put("subject", clip(subject))
+                    .put("name", m == null ? "" : clip(m.name)).put("version", m == null ? "" : clip(m.version)).put("status", "new"));
+            saveSent(c, sent);
+        } catch (org.json.JSONException ignored) { }
+        return id;
+    }
+
+    /** This install's reports from the inbox (status, reply), newest first; also remembered here. */
+    static JSONObject myReports(Context c) throws IOException {
+        JSONObject r;
+        try { r = inbox("/v1/mine", new JSONObject().put("install", installId(c))); }
+        catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
+        // what the inbox no longer has has expired: forget it here too (but keep the last hour's, in case it's catching up)
+        JSONArray kept = new JSONArray(), rs = r.optJSONArray("reports");
+        if (rs != null) for (int i = 0; i < rs.length(); i++) kept.put(rs.optJSONObject(i));
+        JSONArray sent = sentReports(c);
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < kept.length(); i++) ids.add(kept.optJSONObject(i).optString("id"));
+        for (int i = 0; i < sent.length(); i++) {
+            JSONObject o = sent.optJSONObject(i);
+            if (o != null && !ids.contains(o.optString("id")) && System.currentTimeMillis() - o.optLong("at") < 3600_000L) kept.put(o);
+        }
+        saveSent(c, kept);
+        try { r.put("reports", kept); } catch (org.json.JSONException ignored) { }
+        return r;
+    }
+    static JSONArray sentReports(Context c) {
+        try { return new JSONArray(c.getSharedPreferences("patcher", 0).getString("sentReports", "[]")); } catch (org.json.JSONException e) { return new JSONArray(); }
+    }
+    static void saveSent(Context c, JSONArray a) { c.getSharedPreferences("patcher", 0).edit().putString("sentReports", a.toString()).apply(); }
+    static String clip(String s) { s = s == null ? "" : s.replaceAll("[\\x00-\\x1f]", " ").trim(); return s.length() > 120 ? s.substring(0, 120) : s; }
 
     /** Downloads and checks a list's index.json. Entries that don't look right are left out. */
     static List<Mod> fetch(Sources.Source s) throws IOException {

@@ -1,0 +1,12 @@
+{
+  "name": "condiment-reports",
+  "private": true,
+  "description": "The inbox for the patcher's Report mod... page (see README.md).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}
